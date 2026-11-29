@@ -68,7 +68,7 @@ const runSchema = z.object({
       text: z.string(),
       files: z.array(z.string()),
       // Structured facts about a problem note, for a channel that words it itself (see deliver.js).
-      problem: z.object({ kind: z.string(), state: z.string(), provider: z.string(), model: z.string() }).optional(),
+      problem: z.object({ kind: z.string(), state: z.string(), provider: z.string(), model: z.string(), since: z.string() }).optional(),
     }).optional(),
     attempts: z.number().optional(),
     at: z.string().optional(),

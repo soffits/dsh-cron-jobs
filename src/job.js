@@ -111,7 +111,7 @@ export class JobRunner {
    * @param {() => void} [deps.onTurnEnd] - Called when a woken turn ends, so a waiting event batch can run.
    * @param {(problem: object, triggers: string[]) => boolean} [deps.reportProblem] - Emits a problem note as an event (see CronJobs.reportProblem); true when a job took it.
    * @param {(batch: { events: object[], dropped: number }, model: { provider: string, model: string }) => void} [deps.holdEvents] - Keeps the event batch of a run whose wake failed because the model route is unavailable, until it is back (see CronJobs.holdEvents).
-   * @param {(model: { provider: string, model: string }, target: { via: string, to: string } | undefined, jobName: string) => void} [deps.routeDown] - Records that a note about an unavailable model route was sent, so one saying it is back follows (see CronJobs.routeDown).
+   * @param {(model: { provider: string, model: string }, target: { via: string, to: string } | undefined, jobName: string) => string | undefined} [deps.routeDown] - Records that a note about an unavailable model route is being sent, so one saying it is back follows; returns when the outage started (see CronJobs.routeDown).
    * @param {{ info: Function, warn: Function }} deps.logger
    * @param {AbortSignal} [deps.signal] - Stops a running command when aborted.
    * @param {(entry: object) => Promise<void>} [deps.record] - Appends a run record (see runlog.js).
@@ -300,8 +300,8 @@ export class JobRunner {
     const plain = messageFromText(text, job.cwd || undefined)
     if (plain === undefined) return { ...outcome, delivery: { status: 'silent', ...where } }
     // A note about an unavailable model route says so in a structured field, so a channel can word it for a reader and drop it when the route is back.
-    const routeNote = problem === 'wake-failed' && outcome.unavailable ? { kind: 'model-route-unavailable', state: 'open', provider: outcome.unavailable.provider, model: outcome.unavailable.model } : undefined
-    if (routeNote) this.routeDown?.(outcome.unavailable, target, job.name)
+    const since = problem === 'wake-failed' && outcome.unavailable ? this.routeDown?.(outcome.unavailable, target, job.name) : undefined
+    const routeNote = since !== undefined ? { kind: 'model-route-unavailable', state: 'open', provider: outcome.unavailable.provider, model: outcome.unavailable.model, since } : undefined
     // Kept with the message, so a delivery that waits for its service still carries it.
     const message = routeNote ? { ...plain, problem: routeNote } : plain
     // No waiting inside the run: a missing service is waited for in the

@@ -220,12 +220,14 @@ export class CronJobs {
   }
 
   /**
-   * Remember that a note about an unavailable model route went to `target`,
-   * so a note that it is back goes there once it is.
+   * Remember that a note about an unavailable model route goes to `target`,
+   * so a note that it is back goes there once it is. Returns when the outage
+   * started (the same for every note of one outage), which tells a channel one
+   * outage from the next.
    */
   routeDown({ provider, model }, target, jobName) {
     const table = this.history?.outages
-    if (table === undefined || target === undefined) return
+    if (table === undefined || target === undefined) return undefined
     const known = table.get(provider)
     const record = {
       provider,
@@ -235,6 +237,7 @@ export class CronJobs {
       target: { via: target.via, to: target.to },
     }
     this.track(table.put(provider, record), 'model route outage')
+    return record.since
   }
 
   /**
@@ -288,7 +291,7 @@ export class CronJobs {
       await table.delete(provider)
       if (outage.target === undefined) continue
       const text = `The ${provider} model route is available again (${outage.models.join(', ')}); jobs that were waiting for it run now.`
-      const sent = await this.deps.send(outage.target, { text, files: [] }, { job: 'dsh-cron-jobs', problem: { kind: 'model-route-unavailable', state: 'cleared', provider, model: outage.models[0] } }, {})
+      const sent = await this.deps.send(outage.target, { text, files: [] }, { job: 'dsh-cron-jobs', problem: { kind: 'model-route-unavailable', state: 'cleared', provider, model: outage.models[0], since: outage.since } }, {})
       if (sent.status !== 'sent') this.logger.warn('model route %s: the note that it is back was not delivered: %s', provider, sent.error)
     }
   }

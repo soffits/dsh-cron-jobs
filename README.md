@@ -261,7 +261,7 @@ and point a job at it with `deliver: { via: myChannel, to: <address> }`.
 
 `from.runId` names the run the result belongs to (when the run history has one), the same for every retry and for a delivery resumed after a restart, so a channel can drop a result it already took.
 
-`from.problem` is present on a note about a model route that is unavailable (`{ kind: 'model-route-unavailable', state: 'open', provider, model }`, sent with the failed wake's note) and on the note that follows when the route is back (`state: 'cleared'`, from `job: 'dsh-cron-jobs'`). `text` is always readable on its own; a channel that can word the note for its reader, or hold it and drop it when `cleared` arrives, uses the field and may ignore it otherwise. See [When the model route is down](#when-the-model-route-is-down).
+`from.problem` is present on a note about a model route that is unavailable (`{ kind: 'model-route-unavailable', state: 'open', provider, model, since }`, sent with the failed wake's note; `since` is when the outage started and the same for every note of it) and on the note that follows when the route is back (`state: 'cleared'`, from `job: 'dsh-cron-jobs'`). `text` is always readable on its own; a channel that can word the note for its reader, or hold it and drop it when `cleared` arrives, uses the field and may ignore it otherwise. See [When the model route is down](#when-the-model-route-is-down).
 
 ### The command channel
 
