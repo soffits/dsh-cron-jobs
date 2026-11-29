@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.0
+
+- A wake that fails because the host has no route to the job's model (no adapter registered for its provider, say) no longer loses the job's events. An event run's batch is kept, in the plugin's storage so a restart keeps it too, and runs together with anything newer once the host says its model routes changed and the model resolves again; it is not retried on a timer. A new event for the job still tries at once, without counting against `maxRunsPerHour`. This is what lets a handler of problem notes deal with the notes it could not be woken for.
+- The note for such a failed wake carries `from.problem` (`kind: 'model-route-unavailable'`, `state: 'open'`, `provider`, `model`), and one more note with `state: 'cleared'` follows, to the same place, once the route is back, so a channel can word the outage for a reader and drop it when it is over. `text` is unchanged.
+
 ## 0.22.3
 
 - The shared helpers now come from `@soffits/dsh-plugin-sdk` (its `/channel` part), which replaced `@soffits/dsh-channel-core`; nothing else changed.

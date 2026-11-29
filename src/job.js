@@ -110,13 +110,15 @@ export class JobRunner {
    * @param {{ agentCwd?: string, autoArchive?: boolean, reuseWithinHours?: number, deliver?: object, problems?: { deliver?: object | false } }} [deps.defaults] - Plugin-level agent settings, the default delivery target, and where problem notes go.
    * @param {() => void} [deps.onTurnEnd] - Called when a woken turn ends, so a waiting event batch can run.
    * @param {(problem: object, triggers: string[]) => boolean} [deps.reportProblem] - Emits a problem note as an event (see CronJobs.reportProblem); true when a job took it.
+   * @param {(batch: { events: object[], dropped: number }, model: { provider: string, model: string }) => void} [deps.holdEvents] - Keeps the event batch of a run whose wake failed because the model route is unavailable, until it is back (see CronJobs.holdEvents).
+   * @param {(model: { provider: string, model: string }, target: { via: string, to: string } | undefined, jobName: string) => void} [deps.routeDown] - Records that a note about an unavailable model route was sent, so one saying it is back follows (see CronJobs.routeDown).
    * @param {{ info: Function, warn: Function }} deps.logger
    * @param {AbortSignal} [deps.signal] - Stops a running command when aborted.
    * @param {(entry: object) => Promise<void>} [deps.record] - Appends a run record (see runlog.js).
    * @param {{ begin: Function, finish: Function }} [deps.history] - Saved run history (see history.js).
    * @param {() => Date} [deps.now]
    */
-  constructor(job, { run, wake, reuse, keepSession, settle, send, answer, onTurnEnd, reportProblem, defaults = {}, logger, signal, record = async () => {}, history = NO_HISTORY, now = () => new Date() }) {
+  constructor(job, { run, wake, reuse, keepSession, settle, send, answer, onTurnEnd, reportProblem, holdEvents, routeDown, defaults = {}, logger, signal, record = async () => {}, history = NO_HISTORY, now = () => new Date() }) {
     this.job = job
     this.send = send
     this.answer = answer
@@ -126,6 +128,8 @@ export class JobRunner {
     this.settle = settle
     this.defaults = defaults
     this.reportProblem = reportProblem
+    this.holdEvents = holdEvents
+    this.routeDown = routeDown
     /** Latest run that sent a prompt to each session; only that run archives it. */
     this.latestRun = new Map()
     /** Per-session queue that keeps a delivery and an archive from overlapping. */
@@ -198,6 +202,8 @@ export class JobRunner {
       if (outcome.status === 'woke' && outcome.messageId && outcome.sessionId && this.answer !== undefined) {
         outcome = { ...outcome, turn: { status: 'pending', messageId: outcome.messageId } }
       }
+      // The route to the model is down and nothing was started: the events wait for it instead of being lost.
+      if (outcome.status === 'wake-failed' && outcome.unavailable && events && !rerunOf) this.holdEvents?.(events, outcome.unavailable)
       outcome = await this.deliverResult(outcome, result, { rerun: rerunOf !== undefined, runId })
       return outcome
     } catch (error) {
@@ -291,8 +297,13 @@ export class JobRunner {
     const target = problem === undefined ? this.deliveryTarget() : this.problemTarget(problem, text, outcome, result)
     if (target === undefined) return outcome
     const where = { via: target.via, to: target.to }
-    const message = messageFromText(text, job.cwd || undefined)
-    if (message === undefined) return { ...outcome, delivery: { status: 'silent', ...where } }
+    const plain = messageFromText(text, job.cwd || undefined)
+    if (plain === undefined) return { ...outcome, delivery: { status: 'silent', ...where } }
+    // A note about an unavailable model route says so in a structured field, so a channel can word it for a reader and drop it when the route is back.
+    const routeNote = problem === 'wake-failed' && outcome.unavailable ? { kind: 'model-route-unavailable', state: 'open', provider: outcome.unavailable.provider, model: outcome.unavailable.model } : undefined
+    if (routeNote) this.routeDown?.(outcome.unavailable, target, job.name)
+    // Kept with the message, so a delivery that waits for its service still carries it.
+    const message = routeNote ? { ...plain, problem: routeNote } : plain
     // No waiting inside the run: a missing service is waited for in the
     // background (see watchDelivery), with the message kept for a restart.
     const delivery = await this.deliverMessage(target, message, { runId, waitMs: 0 })
@@ -335,11 +346,11 @@ export class JobRunner {
    * @param {{ text: string, files: string[] }} message
    * @param {{ sessionId?: string, runId?: string, waitMs?: number, onWait?: (error: string) => void }} options
    */
-  async deliverMessage(target, message, { sessionId, runId, waitMs, onWait }) {
+  async deliverMessage(target, { problem, ...message }, { sessionId, runId, waitMs, onWait }) {
     const { job, logger } = this
     // A command channel runs where the result came from: the woken session's directory, or the command's.
     const cwd = (sessionId ? agentSettings(job, this.defaults).cwd : job.cwd) || undefined
-    const from = { job: job.name, jobId: jobKey(job), ...(sessionId ? { sessionId } : {}), ...(runId ? { runId } : {}) }
+    const from = { job: job.name, jobId: jobKey(job), ...(sessionId ? { sessionId } : {}), ...(runId ? { runId } : {}), ...(problem ? { problem } : {}) }
     const sent = await this.send(target, message, from, {
       ...(cwd ? { cwd } : {}), ...(waitMs !== undefined ? { waitMs } : {}), ...(onWait ? { onWait } : {}),
     })
@@ -704,7 +715,7 @@ export class JobRunner {
     } catch (error) {
       const reason = describeError(error)
       logger.warn('[%s] could not wake agent: %s', job.name, reason)
-      return { status: 'wake-failed', error: reason, ...(reuseNote ? { reuseNote } : {}) }
+      return { status: 'wake-failed', error: reason, ...(error?.code === 'MODEL_UNAVAILABLE' ? { unavailable: error.model } : {}), ...(reuseNote ? { reuseNote } : {}) }
     }
   }
 

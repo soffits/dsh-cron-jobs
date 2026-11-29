@@ -200,6 +200,16 @@ A turn a person stopped, a normal end, a `[SILENT]` answer and a turn a restart 
 
 Ordinary results are not affected. Both are off by default.
 
+### When the model route is down
+
+A wake can fail before any session exists because the host has no route to the job's model (no adapter registered for its provider, for instance while the plugin that provides it reloads or fails to load). Three things follow, all driven by the host's own signal that its model routes changed (`llm/adapters-updated`), never by a timer:
+
+- **The note says what is affected.** The failed wake's note goes out as before, and carries `from.problem` (see [Delivery channels](#delivery-channels)) so a channel can say in plain words which model is out, instead of passing on the raw error. Once the route is back, one more note says so, to the place the first one went; a channel that held the first note can drop it, so a reader who comes back after the outage hears nothing about it.
+- **A job's events are kept.** When an event run's wake fails this way, its batch is not lost: the events wait, in the plugin's storage so a restart keeps them, and run together, ahead of anything newer, when the route is back. This is what lets a handler of problem notes (see [Problem notes](#problem-notes)) deal with the notes it could not be woken for. A new event for the job tries again at once (it still fails visibly while the route is down) and the attempt does not count against `maxRunsPerHour`. Pausing, editing or deleting the job drops what it holds, as it drops any waiting events.
+- **Scheduled runs are not replayed.** A tick lost this way is covered by the next one, as for a run that is still going; only events, which nothing repeats, wait.
+
+Only a model the job names itself (`agent.model`, or the stored job's `model`) is checked; a job on the host's default model has nothing to check and fails as before.
+
 ### Runs cut off by a restart
 
 A woken turn that a DSH restart cuts off before it finishes is run again once. A turn a person stopped is not, and one that failed is a [problem note](#problem-notes), not a rerun. Finding the cut turns is left to [dsh-restart-resume](https://github.com/soffits/dsh-restart-resume) (0.4.0 or later), which reads every cut turn from DSH's log after a restart and hands the ones a job started back to this plugin; without it, a cut-off run is recorded but not run again. The cut-off turn delivers nothing; when it is handed back, the plugin sends a short follow-up into the same session saying the earlier turn was cut off and asking the agent to finish the job without repeating what is done. The session already holds the job's prompt, command output and events, and whatever the cut-off turn did. The rerun's answer is delivered like any other.
@@ -250,6 +260,8 @@ export function apply(ctx) {
 and point a job at it with `deliver: { via: myChannel, to: <address> }`.
 
 `from.runId` names the run the result belongs to (when the run history has one), the same for every retry and for a delivery resumed after a restart, so a channel can drop a result it already took.
+
+`from.problem` is present on a note about a model route that is unavailable (`{ kind: 'model-route-unavailable', state: 'open', provider, model }`, sent with the failed wake's note) and on the note that follows when the route is back (`state: 'cleared'`, from `job: 'dsh-cron-jobs'`). `text` is always readable on its own; a channel that can word the note for its reader, or hold it and drop it when `cleared` arrives, uses the field and may ignore it otherwise. See [When the model route is down](#when-the-model-route-is-down).
 
 ### The command channel
 

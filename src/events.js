@@ -175,9 +175,13 @@ export class EventBatcher {
    * @param {number} [options.maxRunsPerHour] - 0 means no cap.
    * @param {() => number} [options.now]
    * @param {{ set: typeof setTimeout, clear: typeof clearTimeout }} [options.timers]
+   * @param {(held: { model: object, since: string, events: object[], dropped: number } | null) => void} [options.onHold] - Called with the held batch when a run gives it back, and with null when the held events are taken or dropped.
    */
-  constructor({ start, busy, coalesceMs = DEFAULT_COALESCE_SECONDS * 1000, maxRunsPerHour = DEFAULT_MAX_RUNS_PER_HOUR, now = () => Date.now(), timers = { set: setTimeout, clear: clearTimeout } }) {
+  constructor({ start, busy, onHold, coalesceMs = DEFAULT_COALESCE_SECONDS * 1000, maxRunsPerHour = DEFAULT_MAX_RUNS_PER_HOUR, now = () => Date.now(), timers = { set: setTimeout, clear: clearTimeout } }) {
     this.startRun = start
+    this.onHold = onHold
+    /** Set while events wait for a model route to come back: the route, and when they started waiting. */
+    this.held = undefined
     this.busy = busy
     this.coalesceMs = coalesceMs
     this.maxRunsPerHour = maxRunsPerHour
@@ -207,6 +211,8 @@ export class EventBatcher {
     if (this.pending.length === 0) this.openedAt = this.now()
     this.pending.push(event)
     this.releases.push(release)
+    // A new event is a reason to try again, even while a model route is down.
+    if (this.held) this.held.retry = true
     if (this.pending.length > MAX_BATCH_EVENTS) {
       this.pending.shift()
       this.dropped++
@@ -225,7 +231,7 @@ export class EventBatcher {
   }
 
   arm() {
-    if (this.stopped || this.timer !== undefined || this.pending.length === 0) return
+    if (this.stopped || this.timer !== undefined || this.pending.length === 0 || this.waiting()) return
     const delay = Math.max(0, this.due() - this.now())
     this.timer = this.timers.set(() => {
       this.timer = undefined
@@ -236,11 +242,12 @@ export class EventBatcher {
 
   /** Run the batch if it is due and the job is idle; otherwise wait. */
   flush() {
-    if (this.stopped || this.pending.length === 0) return
+    if (this.stopped || this.pending.length === 0 || this.waiting()) return
     if (this.due() > this.now()) return this.arm()
     // Running: idle() starts the follow-up run when the current one ends.
     if (this.busy()) return
     const batch = { events: this.pending, dropped: this.dropped }
+    this.clearHeld()
     const releases = this.releases
     this.pending = []
     this.releases = []
@@ -249,6 +256,55 @@ export class EventBatcher {
     this.recent.push(this.now())
     this.startRun(batch)
     for (const release of releases) release()
+  }
+
+  /**
+   * A run could not start because the model route is unavailable: take its
+   * batch back, ahead of events that came meanwhile, and keep it without a
+   * timer until `release()`. A new event still tries again (it is what makes
+   * a job run), and that attempt is not counted against the hourly cap.
+   * @param {{ events: object[], dropped: number }} batch
+   * @param {{ provider: string, model: string }} model
+   */
+  hold(batch, model) {
+    if (this.stopped) return
+    this.recent.pop()
+    this.pending = [...batch.events, ...this.pending]
+    this.dropped += batch.dropped
+    while (this.pending.length > MAX_BATCH_EVENTS) {
+      this.pending.shift()
+      this.dropped++
+    }
+    this.openedAt ??= this.now() - this.coalesceMs
+    this.held = { model: { ...model }, since: this.pending[0]?.at ?? new Date(this.now()).toISOString() }
+    this.onHold?.({ ...this.held, events: [...this.pending], dropped: this.dropped })
+  }
+
+  /** Put events saved by an earlier copy of the plugin back as held (see hold). */
+  restore({ model, since, events, dropped }) {
+    if (this.stopped || events.length === 0) return
+    this.pending = [...events, ...this.pending]
+    this.dropped += dropped
+    this.openedAt ??= this.now() - this.coalesceMs
+    this.held = { model, since }
+  }
+
+  /** Whether the events wait for a model route that has not been tried again. */
+  waiting() {
+    return this.held !== undefined && this.held.retry !== true
+  }
+
+  /** The held model route is back: run the waiting events now. */
+  release() {
+    if (this.held === undefined) return
+    this.held.retry = true
+    this.arm()
+  }
+
+  clearHeld() {
+    if (this.held === undefined) return
+    this.held = undefined
+    this.onHold?.(null)
   }
 
   /** The job's run ended: start a waiting batch whose window has closed. */
@@ -260,6 +316,7 @@ export class EventBatcher {
   discard() {
     if (this.timer !== undefined) this.timers.clear(this.timer)
     this.timer = undefined
+    this.clearHeld()
     const releases = this.releases
     this.pending = []
     this.releases = []
