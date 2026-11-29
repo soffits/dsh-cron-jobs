@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { archiveWhenIdle, deliverToSession, NON_PERSON_PRINCIPAL_KINDS, openAgentSession, sentByPerson, userHold, userMessage } from '../src/session.js'
+import { archiveWhenIdle, deliverToSession, NON_PERSON_PRINCIPAL_KINDS, modelAvailable, openAgentSession, sentByPerson, userHold, userMessage } from '../src/session.js'
 
 const logger = { warn() {}, info() {}, error() {} }
 
@@ -89,6 +89,22 @@ test('an unavailable model fails before any session is created', async () => {
     /model nope\/m is not available: unknown provider/,
   )
   assert.equal(calls.some(call => call[0] === 'create'), false)
+})
+
+test('an unavailable model is a typed error that names the route', async () => {
+  const { ctx } = fakeHost({ modelError: 'no adapter registered for provider "nope" (NO_ADAPTER)' })
+  await assert.rejects(
+    openAgentSession(ctx, { text: 't', title: 'x', model: { provider: 'nope', model: 'm' } }, logger),
+    error => error.code === 'MODEL_UNAVAILABLE' && error.model.provider === 'nope' && error.model.model === 'm',
+  )
+})
+
+test('modelAvailable says whether the host can route a model, without opening a session', async () => {
+  const up = fakeHost()
+  assert.equal(await modelAvailable(up.ctx, { provider: 'p', model: 'm' }), true)
+  assert.equal(up.calls.some(call => call[0] === 'create'), false)
+  assert.equal(await modelAvailable(fakeHost({ modelError: 'unknown provider' }).ctx, { provider: 'p', model: 'm' }), false)
+  assert.equal(await modelAvailable({ get: () => undefined }, { provider: 'p', model: 'm' }), false)
 })
 
 test('fails clearly without a session controller', async () => {

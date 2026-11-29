@@ -14,7 +14,7 @@
  */
 import { Config } from './src/config.js'
 import { runCommand } from './src/command.js'
-import { archiveWhenIdle, deliverToSession, openAgentSession, waitForAnswer } from './src/session.js'
+import { archiveWhenIdle, deliverToSession, modelAvailable, openAgentSession, waitForAnswer } from './src/session.js'
 import { sendMessage } from './src/deliver.js'
 import { channelProblem, findChannel } from './src/channels.js'
 import { CronJobs } from './src/controller.js'
@@ -87,6 +87,7 @@ export function apply(ctx, config) {
           lookup: name => findChannel(name, { get: service => ctx.get(service), cwd }), target, message, from, signal: controller.signal, ...options,
         }),
         answer: (sessionId, messageId, options) => waitForAnswer(ctx, sessionId, messageId, options),
+        available: model => modelAvailable(ctx, model),
         defaults: {
           agentCwd: config.defaultAgentCwd || undefined,
           autoArchive: config.autoArchive ?? true,
@@ -103,6 +104,7 @@ export function apply(ctx, config) {
         watcherOptions: { stateRoot: defaultWatcherStateRoot() },
       }).start()
       current = jobs
+      jobs.modelsChanged()
       // Once per process: jobs waiting for a DSH restart run now.
       if (!globalThis[STARTED]) {
         globalThis[STARTED] = true
@@ -159,6 +161,10 @@ export function apply(ctx, config) {
       logger.warn('%s not emitted: %s', channel, error instanceof Error ? error.message : String(error))
     }
   })
+
+  // A route to a model came or went (an adapter registered): events held for one that was missing run now, and a note
+  // that a route is back is sent. The same check runs once at start, for what an earlier copy of the plugin held.
+  ctx.on?.('llm/adapters-updated', () => current?.modelsChanged())
 
   // The Web page's routes; present only in hosts that serve the Web GUI.
   // Exact /api Fetch routes, not connection.rpc.handle: see src/rpc.js.

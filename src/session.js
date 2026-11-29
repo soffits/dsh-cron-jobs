@@ -376,14 +376,44 @@ export function userMessage(text, id = randomUUID(), principal) {
   })
 }
 
+/**
+ * The host cannot route a model right now (no adapter registered for its
+ * provider, say). Raised before any session exists, so nothing was started:
+ * the job's event batch can wait for the route to come back.
+ */
+export class ModelUnavailableError extends Error {
+  constructor(model, reason) {
+    super(`model ${model.provider}/${model.model} is not available: ${reason}`)
+    this.name = 'ModelUnavailableError'
+    this.code = 'MODEL_UNAVAILABLE'
+    this.model = { provider: model.provider, model: model.model }
+  }
+}
+
 /** Reject a model the host cannot route, before any session is created. */
 async function checkModel(llm, model) {
   if (llm === undefined) throw new Error('this host cannot select models (no llm service)')
   try {
     await llm.resolveCallConfig({ ...model })
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    throw new Error(`model ${model.provider}/${model.model} is not available: ${reason}`)
+    throw new ModelUnavailableError(model, error instanceof Error ? error.message : String(error))
+  }
+}
+
+/**
+ * Whether the host can route this model now: the check a wake makes first,
+ * without opening a session. False also when the `llm` service is missing.
+ * @param {import('@deepseek-ai/cordis').Context} ctx
+ * @param {{ provider: string, model: string, reasoningEffort?: string }} model
+ */
+export async function modelAvailable(ctx, model) {
+  const llm = ctx.get('llm')
+  if (llm === undefined) return false
+  try {
+    await checkModel(llm, model)
+    return true
+  } catch {
+    return false
   }
 }
 

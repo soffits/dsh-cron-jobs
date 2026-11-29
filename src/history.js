@@ -64,7 +64,12 @@ const runSchema = z.object({
     messageId: z.string().optional(),
     // A result ready before its service was running (a command's output, a
     // failure note); kept while pending, for a restart.
-    message: z.object({ text: z.string(), files: z.array(z.string()) }).optional(),
+    message: z.object({
+      text: z.string(),
+      files: z.array(z.string()),
+      // Structured facts about a problem note, for a channel that words it itself (see deliver.js).
+      problem: z.object({ kind: z.string(), state: z.string(), provider: z.string(), model: z.string(), since: z.string() }).optional(),
+    }).optional(),
     attempts: z.number().optional(),
     at: z.string().optional(),
     error: z.string().optional(),
@@ -78,6 +83,26 @@ const jobStateSchema = z.object({
   paused: z.boolean().default(false),
   pausedAt: z.string().optional(),
   runs: z.array(runSchema).default([]),
+})
+
+const modelSchema = z.object({ provider: z.string(), model: z.string() })
+
+// Event batches of jobs whose wake found no route to the model, one record per job, kept until the route is back (see controller.js holdEvents).
+const heldSchema = z.object({
+  model: modelSchema,
+  since: z.string(),
+  events: z.array(z.record(z.string(), z.any())),
+  dropped: z.number().default(0),
+})
+
+// Unavailable model routes a failure note went out for, one record per provider, so a note that it is back follows (see controller.js routeDown).
+const outageSchema = z.object({
+  provider: z.string(),
+  models: z.array(z.string()),
+  since: z.string(),
+  jobs: z.array(z.string()),
+  // Where the note went, so the one that follows goes to the same place.
+  target: z.object({ via: z.string(), to: z.string() }).optional(),
 })
 
 /**
@@ -94,7 +119,13 @@ export const historyDomain = Object.freeze({
   version: 1,
   layout: 'single',
   invalidRecords: 'backup-and-skip',
-  tables: { jobs: { valueSchema: jobStateSchema }, tasks: { valueSchema: storedJobSchema }, watchers: { valueSchema: storedWatcherSchema } },
+  tables: {
+    jobs: { valueSchema: jobStateSchema },
+    tasks: { valueSchema: storedJobSchema },
+    watchers: { valueSchema: storedWatcherSchema },
+    held: { valueSchema: heldSchema },
+    outages: { valueSchema: outageSchema },
+  },
 })
 
 /** @typedef {z.infer<typeof runSchema>} Run */
@@ -118,10 +149,12 @@ export class HistoryStore {
    * @param {boolean} [options.durable] - Whether the table survives a restart.
    * @param {object} [options.tasks] - Table of stored jobs, see store.js; in memory when omitted.
    */
-  constructor({ table, limit = DEFAULT_HISTORY_RECORDS, logger, close = async () => {}, durable = false, tasks = memoryTable(), watchers = memoryTable() }) {
+  constructor({ table, limit = DEFAULT_HISTORY_RECORDS, logger, close = async () => {}, durable = false, tasks = memoryTable(), watchers = memoryTable(), held = memoryTable(), outages = memoryTable() }) {
     this.table = table
     this.tasks = tasks
     this.watchers = watchers
+    this.held = held
+    this.outages = outages
     this.limit = limit
     this.logger = logger
     this.closeTable = close
@@ -268,7 +301,7 @@ export async function openHistory(storageDomain, { limit, logger, signal, retryM
     try {
       const domain = await storageDomain.open(historyDomain)
       const store = new HistoryStore({
-        table: domain.table('jobs'), tasks: domain.table('tasks'), watchers: domain.table('watchers'), limit, logger, durable: true, close: () => domain.close(),
+        table: domain.table('jobs'), tasks: domain.table('tasks'), watchers: domain.table('watchers'), held: domain.table('held'), outages: domain.table('outages'), limit, logger, durable: true, close: () => domain.close(),
       })
       await store.markInterrupted()
       return store

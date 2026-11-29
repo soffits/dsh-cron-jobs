@@ -80,6 +80,7 @@ export class CronJobs {
    * @param {Function} [options.reuse] - Sends a prompt into an existing session.
    * @param {Function} [options.settle] - Archives a session after its turn.
    * @param {Function} [options.send] - Hands a result to its delivery service (see deliver.js sendMessage).
+   * @param {(model: { provider: string, model: string }) => Promise<boolean>} [options.available] - Whether the host can route a model now (see session.js modelAvailable). Without it a failed wake's events are not held.
    * @param {Function} [options.answer] - Waits for a woken agent's final answer (see session.js waitForAnswer).
    * @param {{ agentCwd?: string, autoArchive?: boolean, reuseWithinHours?: number, deliver?: object, problems?: { channel?: string, deliver?: object | false } }} [options.defaults] - Plugin-level agent settings, default delivery target, and where problem notes go (see reportProblem).
    * @param {AbortSignal} [options.signal] - Stops running commands when aborted.
@@ -98,7 +99,7 @@ export class CronJobs {
    * @param {object} [options.watcherOptions] - Passed to {@link WatcherSupervisor} (stateRoot, limits, spawn).
    * @param {{ maxAgeMs?: number, minLeadMs?: number }} [options.rerun] - Limits for rerunning cut-off runs (see continueCut).
    */
-  constructor({ jobs, logger, run, wake, reuse, settle, send, answer, defaults = {}, signal, record, history, CronClass = CronTimer, TimerClass = ScheduleTimer, now = () => new Date(), watchdogMs = WATCHDOG_MS, overdueMs = OVERDUE_MS, endedRetentionHours = DEFAULT_ENDED_RETENTION_HOURS, sweepMs = ENDED_SWEEP_MS, events = {}, timers, watchers = [], watcherOptions = {}, rerun = {} }) {
+  constructor({ jobs, logger, run, wake, reuse, settle, send, answer, available, defaults = {}, signal, record, history, CronClass = CronTimer, TimerClass = ScheduleTimer, now = () => new Date(), watchdogMs = WATCHDOG_MS, overdueMs = OVERDUE_MS, endedRetentionHours = DEFAULT_ENDED_RETENTION_HOURS, sweepMs = ENDED_SWEEP_MS, events = {}, timers, watchers = [], watcherOptions = {}, rerun = {} }) {
     this.logger = logger
     this.defaults = defaults
     this.history = history
@@ -112,7 +113,7 @@ export class CronJobs {
     this.sweepMs = sweepMs
     this.sweeping = false
     this.record = record ?? (async () => {})
-    this.deps = { run, wake, reuse, settle, send, answer, defaults, logger, signal, record, history, now, reportProblem: (problem, triggers) => this.reportProblem(problem, triggers) }
+    this.deps = { run, wake, reuse, settle, send, answer, available, defaults, logger, signal, record, history, now, reportProblem: (problem, triggers) => this.reportProblem(problem, triggers) }
     this.eventSettings = {
       coalesceMs: (events.coalesceSeconds ?? DEFAULT_COALESCE_SECONDS) * 1000,
       maxRunsPerHour: events.maxRunsPerHour ?? DEFAULT_MAX_RUNS_PER_HOUR,
@@ -163,6 +164,9 @@ export class CronJobs {
       ...(entry.record ? { keepSession: sessionId => this.keepSession(entry, sessionId) } : {}),
       // A waiting event batch runs once the turn the job woke has ended.
       onTurnEnd: () => entry.batcher?.idle(),
+      // Events whose wake found no route to the model wait for it (see holdEvents).
+      ...(this.deps.available ? { holdEvents: (batch, model) => this.holdEvents(entry, batch, model) } : {}),
+      routeDown: (model, target, jobName) => this.routeDown(model, target, jobName),
     })
     this.entries.set(entry.job.id, entry)
     this.subscribe(entry)
@@ -182,7 +186,114 @@ export class CronJobs {
       now: () => this.now().getTime(),
       busy: () => entry.runner.working,
       start: batch => this.runEvents(entry, batch),
+      onHold: held => this.saveHeld(entry, held),
     })
+  }
+
+  /** Keep (or forget) the event batch a job holds for an unavailable model route, so a restart does not lose it. */
+  saveHeld(entry, held) {
+    const table = this.history?.held
+    if (table === undefined) return
+    const id = entry.job.id
+    if (held === null && table.get(id) === undefined) return
+    this.track(held === null ? table.delete(id) : table.put(id, held), 'held events')
+  }
+
+  /** Put the batches an earlier copy of the plugin held back into their jobs, and drop records of jobs that are gone. */
+  restoreHeld() {
+    const table = this.history?.held
+    if (table === undefined || this.deps.available === undefined) return
+    for (const [id, held] of [...table.entries()]) {
+      const entry = this.entries.get(id)
+      if (entry?.batcher === undefined) this.track(table.delete(id), 'held events')
+      else entry.batcher.restore(held)
+    }
+  }
+
+  /**
+   * A wake found no route to the model. The events of an event run are not
+   * lost: they wait, without a timer, until `modelsChanged` sees the route
+   * again or a new event makes the job try again.
+   */
+  holdEvents(entry, batch, model) {
+    entry.batcher?.hold(batch, model)
+  }
+
+  /**
+   * Remember that a note about an unavailable model route goes to `target`,
+   * so a note that it is back goes there once it is. Returns when the outage
+   * started (the same for every note of one outage), which tells a channel one
+   * outage from the next.
+   */
+  routeDown({ provider, model }, target, jobName) {
+    const table = this.history?.outages
+    if (table === undefined || target === undefined) return undefined
+    const known = table.get(provider)
+    const record = {
+      provider,
+      since: known?.since ?? this.now().toISOString(),
+      models: [...new Set([...(known?.models ?? []), model])].slice(-10),
+      jobs: [...new Set([...(known?.jobs ?? []), jobName])].slice(-20),
+      target: { via: target.via, to: target.to },
+    }
+    this.track(table.put(provider, record), 'model route outage')
+    return record.since
+  }
+
+  /**
+   * The host's model routes changed (an adapter registered or went away), or
+   * the plugin just started: run the events held for a route that works
+   * again, and say once that a route a failure note went out for is back.
+   * Driven by that signal only, never by a timer.
+   */
+  async modelsChanged() {
+    if (this.stopped || this.deps.available === undefined) return
+    if (this.checkingRoutes) {
+      this.routesChangedAgain = true
+      return
+    }
+    this.checkingRoutes = true
+    try {
+      do {
+        this.routesChangedAgain = false
+        await this.checkRoutes()
+      } while (this.routesChangedAgain && !this.stopped)
+    } catch (error) {
+      this.logger.warn('model routes not checked: %s', error instanceof Error ? error.message : String(error))
+    } finally {
+      this.checkingRoutes = false
+    }
+  }
+
+  async checkRoutes() {
+    const known = new Map()
+    const available = async (model) => {
+      const key = `${model.provider}/${model.model}`
+      if (!known.has(key)) known.set(key, await this.deps.available(model))
+      return known.get(key)
+    }
+    let released = 0
+    for (const entry of this.entries.values()) {
+      const held = entry.batcher?.held
+      if (held === undefined || this.stopped) continue
+      if (await available(held.model)) {
+        released++
+        this.logger.info('[%s] the model route %s/%s is back; running its held events', entry.job.name, held.model.provider, held.model.model)
+        this.record({ time: this.now().toISOString(), job: entry.job.name, event: 'released', provider: held.model.provider, model: held.model.model })
+        entry.batcher.release()
+      }
+    }
+    const table = this.history?.outages
+    if (table === undefined || this.deps.send === undefined) return
+    for (const [provider, outage] of [...table.entries()]) {
+      const models = outage.models.map(model => ({ provider, model }))
+      if (this.stopped || !(await Promise.all(models.map(available))).every(Boolean)) continue
+      await table.delete(provider)
+      if (outage.target === undefined) continue
+      const text = `The ${provider} model route is available again (${outage.models.join(', ')}); jobs that were waiting for it run now.`
+      const sent = await this.deps.send(outage.target, { text, files: [] }, { job: 'dsh-cron-jobs', problem: { kind: 'model-route-unavailable', state: 'cleared', provider, model: outage.models[0], since: outage.since } }, {})
+      if (sent.status !== 'sent') this.logger.warn('model route %s: the note that it is back was not delivered: %s', provider, sent.error)
+    }
   }
 
   /** Start an event run; the batcher only calls this when the job is idle. */
@@ -242,6 +353,7 @@ export class CronJobs {
       entry.runner.resumeRuns().catch(error => this.logger.warn('[%s] pending runs not resumed: %s', entry.job.name, String(error)))
     }
     for (const entry of this.entries.values()) this.arm(entry)
+    this.restoreHeld()
     // A line per start and stop, so a gap in the run log can be told apart
     // from a lost tick: no runs happen between a stop and the next start.
     this.record({ time: this.now().toISOString(), job: null, event: 'scheduler-start', jobs: this.entries.size, scheduled: this.scheduledRunners().size })
