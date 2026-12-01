@@ -82,8 +82,8 @@ const seconds = Number(values.timeout ?? 30)
 const result = await sendRequest(request, { timeoutMs: (Number.isFinite(seconds) && seconds > 0 ? seconds : 30) * 1000 })
 if (result.timeout !== undefined) {
   process.stderr.write(result.timeout === 'withdrawn'
-    ? 'DSH did not take the request in time (is it running?); it was withdrawn and nothing changed.\n'
-    : 'DSH took the request but did not answer in time; check the jobs before sending it again.\n')
+    ? 'The harness did not take the request in time (is it running?); it was withdrawn and nothing changed.\n'
+    : 'The harness took the request but did not answer in time; check the jobs before sending it again.\n')
   process.exit(3)
 }
 if (!result.ok) {

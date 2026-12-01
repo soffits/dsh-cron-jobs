@@ -1,6 +1,6 @@
 {
   "name": "@soffits/dsh-cron-jobs",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "description": "Cron jobs for DeepSeek Harness: run shell commands or agent prompts on a schedule, and wake an agent only when a gate asks for it",
   "type": "module",
   "main": "./index.js",

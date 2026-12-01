@@ -16,7 +16,7 @@ export const inject = ['tools']
 
 export const Config = z.object({
   prefix: z.string().default('cron_job')
-    .description('Tool name prefix: <prefix>_create, _edit, _list, _view and _watch. "schedule" gives the names of DSH\'s built-in Schedule tools, for use in its place.'),
+    .description('Tool name prefix: <prefix>_create, _edit, _list, _view and _watch. "schedule" gives the names of the harness\'s built-in Schedule tools, for use in its place.'),
 })
 
 /** Runs shown by the view tool, and characters of each output tail. */
@@ -45,13 +45,13 @@ export function toolSchemas(prefix) {
     },
     sessionId: { type: 'string', description: 'Deliver to this other existing session instead of target.' },
     cwd: { type: 'string', description: 'Working directory of the command and of new sessions; defaults to this session\'s.' },
-    deliver: { type: 'string', description: 'Where each run\'s result is sent: "<service>:<address>", a DSH service that delivers messages and an address it understands (such as telegramTopics:notify), "command:<command line>" to hand the result to a shell command as JSON on stdin, or "none". The result is the agent\'s final answer (exactly [SILENT] sends nothing; MEDIA:<path> lines become attachments), or for a job without a prompt the command\'s stdout and failures. Defaults to the plugin\'s default target, or none when the prompt goes to an existing session.' },
+    deliver: { type: 'string', description: 'Where each run\'s result is sent: "<service>:<address>", a service that delivers messages and an address it understands (such as telegramTopics:notify), "command:<command line>" to hand the result to a shell command as JSON on stdin, or "none". The result is the agent\'s final answer (exactly [SILENT] sends nothing; MEDIA:<path> lines become attachments), or for a job without a prompt the command\'s stdout and failures. Defaults to the plugin\'s default target, or none when the prompt goes to an existing session.' },
     on: {
       type: 'array',
       items: { type: 'string' },
-      description: `Event channels that start a run, with * for any characters (mail.inbox, ci.*, dsh.started). Events come from \`dsh-cron-event <channel>\` (any script or hook), from watchers (${prefix}_watch), and dsh.started once after each DSH start. Events within about 30 s run the job once; the command gets them as JSON on stdin and the prompt gets them appended as untrusted data. A job with on leaves out the schedule: add one only when the clock is part of the work (a daily rollover) or the source cannot send events and must be polled, never as a safety net for a source that can announce changes (a timer next to an event hides a missed event, and the two wake the job twice).`,
+      description: `Event channels that start a run, with * for any characters (mail.inbox, ci.*, dsh.started). Events come from \`dsh-cron-event <channel>\` (any script or hook), from watchers (${prefix}_watch), and \`dsh.started\`, the harness start event, once after each harness start. Events within about 30 s run the job once; the command gets them as JSON on stdin and the prompt gets them appended as untrusted data. A job with on leaves out the schedule: add one only when the clock is part of the work (a daily rollover) or the source cannot send events and must be polled, never as a safety net for a source that can announce changes (a timer next to an event hides a missed event, and the two wake the job twice).`,
     },
-    once: { type: 'boolean', description: 'End the job after its first run that was not started by hand (an event or a scheduled run). With on: dsh.started, it waits for the next DSH start.' },
+    once: { type: 'boolean', description: 'End the job after its first run that was not started by hand (an event or a scheduled run). With on: dsh.started (the harness start event), it waits for the next harness start.' },
     coalesceSeconds: { type: 'number', description: 'How long events for this job gather, counted from the first one, before it runs once with all of them (for example 900 for a quarter of an hour). 0 runs at once. Left out, the plugin\'s events.coalesceSeconds (30 by default) applies. Only matters with on.' },
     maxRunsPerHour: { type: 'number', description: 'Most event-started runs of this job in any hour; past that, its events wait and run together when the oldest of those runs is an hour old. 0 means no cap. Left out, the plugin\'s events.maxRunsPerHour (6 by default) applies. Only matters with on.' },
   }
@@ -159,7 +159,7 @@ export function createTools({ prefix = 'cron_job', getJobs, ctx }) {
 
   return [
     tool('create',
-      'Create a scheduled job. Each run executes command and/or delivers prompt to the target session as a scheduled message from the user. Give one of cron, rrule or at, and/or on (event channels) to run when an event arrives instead of polling. Returns the job with its id and next run. A run missed while DSH was down happens once at startup.',
+      'Create a scheduled job. Each run executes command and/or delivers prompt to the target session as a scheduled message from the user. Give one of cron, rrule or at, and/or on (event channels) to run when an event arrives instead of polling. Returns the job with its id and next run. A run missed while the harness was down happens once at startup.',
       async (args, jobs, agent) => modelJob(await jobs.create({
         title: args.title,
         prompt: args.prompt,
@@ -232,7 +232,7 @@ export function createTools({ prefix = 'cron_job', getJobs, ctx }) {
       },
       'View scheduled job', 'read'),
     tool('watch',
-      `Manage watchers: long-running commands whose output lines are events on a channel, which start the jobs listening on it (on in ${prefix}_create). Use them to react to a stream (a mailbox push connection, a notification feed, a log) instead of polling, or with once for a one-off wait that survives a DSH restart.`,
+      `Manage watchers: long-running commands whose output lines are events on a channel, which start the jobs listening on it (on in ${prefix}_create). Use them to react to a stream (a mailbox push connection, a notification feed, a log) instead of polling, or with once for a one-off wait that survives a harness restart.`,
       async (args, jobs, agent) => {
         const { action } = args
         const given = ['id', 'channel', 'command', 'cwd', 'once'].filter(key => args[key] !== undefined)

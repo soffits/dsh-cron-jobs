@@ -124,7 +124,7 @@ test('a cut-off turn runs again once, in its own session, when it is handed back
   assert.equal(reuses[0].mayUnarchive, true)
   assert.equal(reuses[0].ignoreHold, false, 'a session the job opened for itself is left to a person who took it over')
   assert.match(reuses[0].text, /^This is a scheduled message from the user, sent by the cron job "Check-in" \(rerun of the run at /)
-  assert.match(reuses[0].text, /was cut off before it finished, because DSH restarted or reloaded/)
+  assert.match(reuses[0].text, /was cut off before it finished, because the harness restarted or reloaded/)
   assert.match(reuses[0].text, /delivered to notify through chat/)
 
   assert.equal(rerun.rerunOf, original.id)

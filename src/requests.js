@@ -42,7 +42,7 @@ export async function sendRequest(request, { dir = defaultRequestDir(), timeoutM
 export async function handleRequest(jobs, input, { now = Date.now, checkDeliver } = {}) {
   if (!['declared', 'release', 'run'].includes(input?.type)) throw new Error(`unknown request type ${JSON.stringify(input?.type)}`)
   const age = now() - Date.parse(input.at ?? '')
-  if (!(age < REQUEST_MAX_AGE_MS)) throw new Error(`request from ${input.at} expired before DSH took it; nothing was changed. Send it again.`)
+  if (!(age < REQUEST_MAX_AGE_MS)) throw new Error(`request from ${input.at} expired before the harness took it; nothing was changed. Send it again.`)
   if (input.type === 'run') return { result: runNow(jobs, input.id) }
   if (input.type === 'release') return { result: await jobs.releaseDeclared({ set: input.set, dryRun: input.dryRun === true }) }
   return { result: await jobs.applyDeclared({ set: input.set, jobs: input.jobs, dryRun: input.dryRun === true, prune: input.prune !== false, checkDeliver }) }
