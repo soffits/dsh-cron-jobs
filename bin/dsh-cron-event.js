@@ -28,7 +28,7 @@ gathered (about 30 s). The event is a hint: jobs check the source themselves.
 
 Prints {"matched": [job ids]} when DSH took the event.
 Exit codes: 0 taken (or queued with --no-wait), 1 refused, 2 bad arguments,
-3 still queued after the timeout (DSH takes it once it runs).`
+3 still queued after the timeout (the harness takes it once it runs).`
 
 let options
 try {
@@ -91,7 +91,7 @@ if (!wait) {
 const seconds = Number(values.timeout ?? 10)
 const result = await waitForEventResult(id, { dir, timeoutMs: (Number.isFinite(seconds) && seconds > 0 ? seconds : 10) * 1000 })
 if (result === undefined) {
-  process.stderr.write(`Still queued as ${id}: DSH did not take it in time. It is taken once DSH runs.\n`)
+  process.stderr.write(`Still queued as ${id}: the harness did not take it in time. It is taken once the harness runs.\n`)
   process.exit(3)
 }
 if (!result.ok) {

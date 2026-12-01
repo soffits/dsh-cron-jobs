@@ -118,7 +118,7 @@ test('a session whose turn a DSH stop cut off stays out of the archive', async (
   const cut = add('session-c')
   cut.session.log.push({ type: 'turn/start', data: { turn: 1 } },
     { type: 'turn/end', data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'disposed' } } } })
-  assert.deepEqual(await archiveWhenIdle(ctx, 'session-c'), { archive: 'kept', note: 'its turn was cut off by a DSH stop' })
+  assert.deepEqual(await archiveWhenIdle(ctx, 'session-c'), { archive: 'kept', note: 'its turn was cut off by a harness stop' })
   const stopped = add('session-s')
   stopped.session.log.push({ type: 'turn/start', data: { turn: 1 } },
     { type: 'turn/end', data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } } })

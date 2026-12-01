@@ -18,7 +18,7 @@ while a run of the job is going. A config job's id is its name.
 Prints {"id", "startedAt"} once the run has started; it does not wait for the
 run to end (its outcome is in the job's history).
 Exit codes: 0 started, 1 refused (unknown job, or already running), 2 bad
-arguments, 3 DSH did not take it in time (it is withdrawn and never run later).`
+arguments, 3 the harness did not take it in time (it is withdrawn and never run later).`
 
 let options
 try {
@@ -48,8 +48,8 @@ const seconds = Number(values.timeout ?? 30)
 const result = await sendRequest({ type: 'run', id }, { timeoutMs: (Number.isFinite(seconds) && seconds > 0 ? seconds : 30) * 1000 })
 if (result.timeout !== undefined) {
   process.stderr.write(result.timeout === 'withdrawn'
-    ? 'DSH did not take the request in time (is it running?); it was withdrawn and nothing was run.\n'
-    : 'DSH took the request but did not answer in time; check the job\'s runs before sending it again.\n')
+    ? 'The harness did not take the request in time (is it running?); it was withdrawn and nothing was run.\n'
+    : 'The harness took the request but did not answer in time; check the job\'s runs before sending it again.\n')
   process.exit(3)
 }
 if (!result.ok) {

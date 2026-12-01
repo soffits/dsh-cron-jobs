@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.1
+
+- The text the model reads (the `schedule_*` tool and parameter descriptions, the prompt of a rerun and the label of an event block, a run's outcome and archive notes, the `dsh-cron-*` command messages) says "the harness" instead of naming one, so it reads the same on any harness. The `dsh.started` event channel keeps its name; its descriptions call it the harness start event.
+
 ## 0.23.0
 
 - A wake that fails because the host has no route to the job's model (no adapter registered for its provider, say) no longer loses the job's events. An event run's batch is kept, in the plugin's storage so a restart keeps it too, and runs together with anything newer once the host says its model routes changed and the model resolves again; it is not retried on a timer. A new event for the job still tries at once, without counting against `maxRunsPerHour`. This is what lets a handler of problem notes deal with the notes it could not be woken for.

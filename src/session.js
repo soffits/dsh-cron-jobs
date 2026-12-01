@@ -214,7 +214,7 @@ export async function archiveWhenIdle(ctx, sessionId, {
     if (signal?.aborted) return { archive: 'pending' }
     // A turn DSH's own stop cut off is unfinished work: dsh-restart-resume finds it after the
     // restart only in a session that is not archived, and the rerun's own run archives it later.
-    if (turnCutByShutdown(agent.session?.log ?? [])) return { archive: 'kept', note: 'its turn was cut off by a DSH stop' }
+    if (turnCutByShutdown(agent.session?.log ?? [])) return { archive: 'kept', note: 'its turn was cut off by a harness stop' }
     const result = await lock(async () => {
       if (!isLatest()) return { archive: 'superseded' }
       const hold = userHold(registry, sessionId, agent.session)

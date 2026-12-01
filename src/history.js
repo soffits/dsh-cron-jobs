@@ -231,7 +231,7 @@ export class HistoryStore {
       await this.change(name, state => ({
         ...state,
         runs: state.runs.map(run => (run.status === 'running'
-          ? { ...run, status: 'interrupted', endedAt: now.toISOString(), outcome: 'DSH stopped during the run' }
+          ? { ...run, status: 'interrupted', endedAt: now.toISOString(), outcome: 'the harness stopped during the run' }
           : run)),
       }))
     }
