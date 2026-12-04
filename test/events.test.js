@@ -12,7 +12,6 @@ test('channel patterns: exact names and * for any characters', () => {
   assert.ok(channelMatches('*', 'dsh.started'))
   assert.ok(channelMatches('ci.*.done', 'ci.123.done'))
   assert.ok(!channelMatches('ci.*.done', 'ci.123.failed'))
-  // Regex characters in a pattern are literal.
   assert.ok(!channelMatches('a-b', 'aab'))
   assert.deepEqual(checkPatterns([' mail.* ', 'mail.*', 'dsh.started']), ['mail.*', 'dsh.started'])
   assert.throws(() => checkPatterns(['mail inbox']), /not a channel pattern/)
@@ -47,7 +46,6 @@ test('a dedupe key is dropped the second time within the window', () => {
   assert.equal(dedupe.seenBefore({ channel: 'a', key: 'k' }), false)
 })
 
-/** Manual timers for the batcher. */
 function clock() {
   let now = 0
   const pending = new Set()
@@ -85,7 +83,6 @@ test('events within the window run once; a busy job gets one follow-up run', () 
   assert.deepEqual(runs[0].events.map(e => e.n), [1, 2])
   assert.deepEqual(released, [1, 2])
 
-  // Arrives while the job runs: waits for it, then runs once with everything.
   busy = true
   batcher.add({ channel: 'a', n: 3 })
   c.advance(30_000)
@@ -112,7 +109,6 @@ test('the hourly cap holds events back and runs them together later', () => {
   c.advance(60_000)
   assert.equal(runs.length, 2)
   assert.equal(batcher.size, 2)
-  // The first run turns an hour old at 3600 s.
   c.advance(3_600_000)
   assert.equal(runs.length, 3)
   assert.deepEqual(runs[2].events.map(e => e.n), [2, 3])
@@ -150,7 +146,6 @@ test('a batch given back while the model route is down waits without a timer, an
   c.advance(1)
   assert.equal(runs.length, 1)
   batcher.hold(runs[0], route)
-  // The run's end asks for the next batch: held events stay put, and the failed attempt does not use the hourly cap.
   batcher.idle()
   c.advance(10 * 60_000)
   assert.equal(runs.length, 1)
@@ -163,14 +158,12 @@ test('a batch given back while the model route is down waits without a timer, an
   assert.deepEqual(runs[1].events.map(e => e.n), [1])
   assert.equal(saved.at(-1), null)
 
-  // A new event while held tries again, with the held ones first.
   batcher.hold(runs[1], route)
   batcher.add({ channel: 'a', n: 2 })
   c.advance(1)
   assert.equal(runs.length, 3)
   assert.deepEqual(runs[2].events.map(e => e.n), [1, 2])
 
-  // Dropping the job's events (paused, deleted) forgets the held ones in the store too.
   batcher.hold(runs[2], route)
   batcher.discard()
   assert.equal(saved.at(-1), null)

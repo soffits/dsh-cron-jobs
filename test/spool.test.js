@@ -30,7 +30,6 @@ test('events wait in the inbox, are taken in order, and stay until released', as
   await new Promise(resolve => setTimeout(resolve, 20))
   names = await readdir(dir)
   assert.equal(names.filter(n => n.endsWith('.processing')).length, 1)
-  // Unreleased at a restart: read again.
   await spool.stop()
   const again = []
   const next = createEventSpool({ dir, onError: assert.fail, handle: (input, ack) => { again.push(input.channel); ack(); return { matched: [] } } })

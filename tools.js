@@ -1,12 +1,3 @@
-/**
- * Model-facing tools for dsh-cron-jobs: create, change, list and view
- * scheduled jobs from a conversation.
- *
- * A separate plugin entry from the scheduler (index.js), so it can be
- * mounted globally or in one agent preset, and so that reloading the
- * scheduler (for example after a config change) never unregisters the tools:
- * the scheduler is looked up as the `cronJobs` service at call time.
- */
 import z from '@deepseek-ai/schemastery'
 import { formatLocalTime } from './src/prompt.js'
 import { channelProblem } from './src/channels.js'
@@ -19,16 +10,11 @@ export const Config = z.object({
     .description('Tool name prefix: <prefix>_create, _edit, _list, _view and _watch. "schedule" gives the names of the harness\'s built-in Schedule tools, for use in its place.'),
 })
 
-/** Runs shown by the view tool, and characters of each output tail. */
 export const VIEW_RUNS = 5
 export const VIEW_TAIL_CHARS = 300
 
 const RRULE_HELP = 'RFC 5545 schedule: one DTSTART line, a newline, and one RRULE line. DTSTART ends in Z for UTC or carries TZID with an IANA zone, and local clock time is kept across daylight-saving changes. A DTSTART in the past is fine: runs start with the first occurrence after now. COUNT is at most 1000; use UNTIL (a UTC instant ending in Z) for longer rules. MINUTELY and HOURLY take no BY parts, so pick clock times with DAILY or WEEKLY plus BYHOUR and BYMINUTE. Example: "DTSTART;TZID=America/New_York:20261109T100000\\nRRULE:FREQ=DAILY;INTERVAL=3;UNTIL=20261215T150000Z".'
 
-/**
- * @param {string} prefix
- * @returns {Record<string, object>} JSON Schema of each tool's parameters.
- */
 export function toolSchemas(prefix) {
   const schedule = {
     cron: { type: 'string', description: 'Cron expression, 5 fields (6 with seconds first), read in timeZone.' },
@@ -131,10 +117,6 @@ function object(properties, required) {
   return { type: 'object', properties, required, additionalProperties: false }
 }
 
-/**
- * Tool definitions. `getJobs` answers the running scheduler, or undefined
- * while it starts or reloads; `ctx` reads Host services for session checks.
- */
 export function createTools({ prefix = 'cron_job', getJobs, ctx }) {
   const schemas = toolSchemas(prefix)
   const tool = (suffix, description, execute, title, kind) => ({
@@ -253,21 +235,12 @@ export function createTools({ prefix = 'cron_job', getJobs, ctx }) {
   ]
 }
 
-/**
- * Register the tools. Mounted globally (the bundle's default) every agent
- * gets them; mounted in a preset, only that preset's agents do.
- */
 export function apply(ctx, config = {}) {
   for (const definition of createTools({ prefix: config.prefix || 'cron_job', getJobs: () => ctx.get('cronJobs')?.controller(), ctx })) {
     ctx.tools.register(definition)
   }
 }
 
-/**
- * A delivery target from the tool's "<service>:<address>" or "none". The
- * service must be running and able to send, so a typo fails now instead of
- * at the first run.
- */
 function parseDeliver(ctx, value) {
   const raw = value.trim()
   if (raw.toLowerCase() === 'none') return false
@@ -280,11 +253,6 @@ function parseDeliver(ctx, value) {
   return { via, to }
 }
 
-/**
- * Apply literal {old, new, replace_all} replacements in order, each to the
- * result of the one before. Without replace_all an `old` must match exactly
- * once. All or nothing: returns `{ text }`, or `{ error }` naming the item.
- */
 export function applyReplacements(source, list, label) {
   let text = source
   for (const [index, { old, new: replacement, replace_all: all }] of list.entries()) {
@@ -299,14 +267,12 @@ export function applyReplacements(source, list, label) {
   return { text }
 }
 
-/** The model argument for the controller: undefined or null when it names no model (clears it on edit). */
 function toModel(value) {
   if (value === undefined || value === null) return undefined
   const given = Object.values(value).some(part => typeof part === 'string' && part.trim() !== '')
   return given ? value : undefined
 }
 
-/** Where a job's prompt goes, from the tool's target choice. */
 async function resolveTarget(ctx, agent, target, sessionId) {
   if (sessionId) {
     await requireSession(ctx, sessionId)
@@ -345,7 +311,6 @@ function callerPreset(agent) {
   }
 }
 
-/** A job as the model sees it. `brief` leaves out the prompt and command text. */
 export function modelJob(job, { brief = false } = {}) {
   const zone = job.timeZone ?? undefined
   return {
@@ -376,7 +341,6 @@ export function modelJob(job, { brief = false } = {}) {
   }
 }
 
-/** A watcher as the model sees it. */
 function modelWatcher(view) {
   return Object.fromEntries(Object.entries(view).filter(([, value]) => value !== null && value !== undefined))
 }
@@ -397,7 +361,6 @@ function modelRun(run) {
   }).filter(([, value]) => value !== undefined && value !== ''))
 }
 
-/** Check arguments against the flat schemas above; returns a message or undefined. */
 export function checkArgs(schema, args) {
   const input = args ?? {}
   if (typeof input !== 'object' || Array.isArray(input)) return 'arguments must be an object'

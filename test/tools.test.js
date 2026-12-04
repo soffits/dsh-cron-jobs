@@ -220,11 +220,9 @@ test('edit prompt_replace and command_replace change text in place, all or nothi
 
   assert.equal((await call('edit', { id: job.id, action: 'update', command_replace: [{ old: '--b', new: '' }] })).command, 'probe --a ')
 
-  // each replacement sees the result of the one before
   const chained = await call('edit', { id: job.id, action: 'update', prompt_replace: [{ old: 'read mail', new: 'read inbox' }, { old: 'read inbox again', new: 'read inbox twice' }] })
   assert.match(chained.prompt, /After that, read inbox twice\./)
 
-  // errors name the failing item and leave the job untouched
   const before = (await view()).prompt
   const missing = await call('edit', { id: job.id, action: 'update', prompt_replace: [{ old: 'Check', new: 'Look' }, { old: 'nowhere', new: 'x' }] })
   assert.equal(missing.code, 'invalid_arguments')
@@ -236,7 +234,6 @@ test('edit prompt_replace and command_replace change text in place, all or nothi
   assert.equal((await call('edit', { id: job.id, action: 'pause', prompt_replace: [{ old: 'a', new: 'b' }] })).code, 'invalid_arguments')
   assert.equal((await view()).prompt, before)
 
-  // malformed items and jobs without the field
   assert.equal((await call('edit', { id: job.id, action: 'update', prompt_replace: [{ old: 'a' }] })).code, 'invalid_arguments')
   assert.equal((await call('edit', { id: job.id, action: 'update', prompt_replace: ['a'] })).code, 'invalid_arguments')
   assert.equal((await call('edit', { id: job.id, action: 'update', prompt_replace: [] })).code, 'invalid_arguments')

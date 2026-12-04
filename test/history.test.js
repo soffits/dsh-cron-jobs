@@ -54,7 +54,6 @@ test('a failed write is logged and does not reject', async () => {
 })
 
 test('openHistory uses the storage domain, marks interrupted runs, and survives a restart', async () => {
-  // A fake storage domain whose data outlives open/close, like the JSON backend.
   const saved = new Map()
   const opens = []
   const storageDomain = {

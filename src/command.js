@@ -1,14 +1,10 @@
 import { spawn } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 
-/** Bytes of stdout kept per run; older output is dropped from the front. */
 export const MAX_STDOUT_BYTES = 1024 * 1024
-/** Bytes of stderr kept per run; older output is dropped from the front. */
 export const MAX_STDERR_BYTES = 64 * 1024
-/** Time between SIGTERM and SIGKILL when a run is stopped. */
 export const KILL_GRACE_MS = 5_000
 
-/** Keeps only the last `limit` bytes written to it. */
 class TailBuffer {
   constructor(limit) {
     this.limit = limit
@@ -40,35 +36,6 @@ class TailBuffer {
   }
 }
 
-/**
- * Run one shell command and collect its result. Never rejects.
- *
- * The command runs as `<shell> -c <command>` in its own process group, so a
- * timeout or an abort stops the whole tree (SIGTERM, then SIGKILL after a
- * grace period).
- *
- * @param {object} options
- * @param {string} options.command - Shell command line.
- * @param {string} [options.cwd] - Working directory; the host process directory when omitted.
- * @param {number} [options.timeoutMs] - Stop the run after this many milliseconds; 0 or omitted means no limit.
- * @param {AbortSignal} [options.signal] - Stops the run when aborted.
- * @param {NodeJS.ProcessEnv} [options.env] - Environment; the host environment when omitted.
- * @param {string} [options.input] - Text written to the command's stdin; stdin is closed (ignored) when omitted.
- * @param {string[]} [options.shells] - Shells tried in order until one starts.
- * @returns {Promise<CommandResult>}
- *
- * @typedef {object} CommandResult
- * @property {boolean} ok - Exit code 0 without timeout, signal, or spawn error.
- * @property {number | null} exitCode
- * @property {string | null} signal - Signal that ended the process, if any.
- * @property {boolean} timedOut
- * @property {boolean} aborted
- * @property {string} [error] - Spawn error message.
- * @property {string} stdout - Last {@link MAX_STDOUT_BYTES} of stdout.
- * @property {string} stderr - Last {@link MAX_STDERR_BYTES} of stderr.
- * @property {number} stdoutDropped - Bytes of stdout dropped from the front.
- * @property {number} durationMs
- */
 export async function runCommand({ command, cwd, timeoutMs, signal, env, input, shells = ['bash', 'sh'] }) {
   const started = Date.now()
   if (cwd !== undefined && !(await isDirectory(cwd))) {
@@ -144,7 +111,6 @@ function runWith(shell, { command, cwd, timeoutMs, signal, env, input }) {
     }
 
     if (input !== undefined) {
-      // A command that exits without reading its stdin closes the pipe; that is not a failure.
       child.stdin.on('error', () => {})
       child.stdin.end(input)
     }
@@ -152,7 +118,6 @@ function runWith(shell, { command, cwd, timeoutMs, signal, env, input }) {
     child.stderr.on('data', chunk => stderr.push(chunk))
     child.on('error', (error) => {
       spawnError = error
-      // A child that never started emits no 'close'.
       if (child.pid === undefined) done(null, null)
     })
     child.on('close', (code, sig) => done(code, sig))
@@ -184,14 +149,11 @@ function runWith(shell, { command, cwd, timeoutMs, signal, env, input }) {
   })
 }
 
-/** Signal the child's process group, falling back to the child alone. */
 function killTree(child, sig) {
-  // The shell may have exited while children in its group still run, so the
-  // group is signalled even after the shell's own exit.
   try {
     if (process.platform !== 'win32' && child.pid !== undefined) process.kill(-child.pid, sig)
     else child.kill(sig)
   } catch {
-    try { child.kill(sig) } catch { /* already gone */ }
+    try { child.kill(sig) } catch { }
   }
 }

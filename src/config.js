@@ -3,7 +3,6 @@ import { DEFAULT_HISTORY_RECORDS } from './history.js'
 import { DEFAULT_COALESCE_SECONDS, DEFAULT_MAX_RUNS_PER_HOUR } from './events.js'
 import { DEFAULT_ENDED_RETENTION_HOURS } from './store.js'
 
-/** Default limit for one run of a job's command. */
 export const DEFAULT_TIMEOUT_SECONDS = 3600
 
 const Model = z.object({

@@ -16,7 +16,6 @@ async function until(check, what = 'condition') {
   }
 }
 
-/** Schedule-timer stand-in: the test fires it. */
 function fakeTimers() {
   const timers = []
   class FakeTimer {
@@ -39,10 +38,6 @@ function fakeTimers() {
   return { FakeTimer, timers }
 }
 
-/**
- * A scheduler whose woken turns end when the test says so. `unread` is the
- * state the gate reports: it wakes the agent while it is true.
- */
 function setup() {
   const { FakeTimer, timers } = fakeTimers()
   const state = { unread: true }
@@ -87,7 +82,6 @@ test('an event while the session woken by the clock still works wakes no second 
   assert.equal(wakes.length, 1, 'no second session while the first works')
   assert.deepEqual(gates, ['schedule'], 'the gate does not even run: it would still see the unread mail')
 
-  // The first session reads the mail and ends its turn; the waiting event then re-checks the gate.
   state.unread = false
   turns[0].end()
   await until(() => gates.length === 2, 'the gate after the turn')
@@ -108,7 +102,7 @@ test('mail that arrives while the session works is handled by one later session,
   await settle()
   assert.equal(wakes.length, 1)
 
-  turns[0].end() // still unread: the first session did not get to the newest mail
+  turns[0].end()
   await until(() => wakes.length === 2, 'the second wake')
   assert.deepEqual(gates, ['schedule', 'event'], 'both events ran the gate once, together')
   assert.match(wakes[1].text, /"key":"a"/)
@@ -146,7 +140,7 @@ test('Run now is a person asking, and is not held back by a session still workin
 test('a tick skipped for a working session does not use up a once job', async () => {
   const { controller, timers, wakes, records, turns } = setup()
   const job = await controller.create({ ...mailbox, once: true, on: undefined })
-  controller.runNow(job.id) // a manual run does not end a once job
+  controller.runNow(job.id)
   await until(() => turns.length === 1, 'the turn')
   timers[0].fire()
   await until(() => records.some(entry => entry.event === 'skipped'), 'the skip')

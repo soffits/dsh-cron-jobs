@@ -1,6 +1,3 @@
-// Stored jobs against DSH's real storage hub, domain layer and JSON backend:
-// a cron_jobs.json written by 0.3 (no `tasks` table) opens, and a job saved
-// by one plugin start is loaded by the next.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'

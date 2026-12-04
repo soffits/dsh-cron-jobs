@@ -1,14 +1,3 @@
-/*
- * Browser half of dsh-cron-jobs: the "Cron tasks" sidebar entry and page.
- *
- * Plain JavaScript in DSH's Client module format (no build step). React
- * comes from the page's module table. The page talks to the Host half over
- * authenticated routes under DSH's `/api` channel (see src/rpc.js).
- *
- * Layout, spacing and colours follow DSH's own Automation tasks page
- * (@deepseek-ai/dsh-client-ui-schedule); styles use only the host theme
- * tokens (--dsw-*). Icon paths are copied from DSH's icon set (MIT).
- */
 window.__ModuleLoader__.load({
   id: '@soffits/dsh-cron-jobs',
   factory(require) {
@@ -18,12 +7,9 @@ window.__ModuleLoader__.load({
 
     const NS = 'dsh-cron-jobs'
     const PANEL = 'dsh-cron-jobs'
-    // Relative to the page, like DSH's own API calls, so a sub-path deployment works.
     const API_BASE = 'api/dsh-cron-jobs/'
     const POLL_MS = 5000
     const STYLE_ID = 'dsh-cron-jobs'
-
-    // ---------------------------------------------------------------- text
 
     const en = {
       panel: 'Cron tasks',
@@ -311,8 +297,6 @@ window.__ModuleLoader__.load({
       'footer.noSession': '尚未唤醒智能体',
     }
 
-    // --------------------------------------------------------------- icons
-
     function icon(viewBox, paths) {
       return function Icon({ size = 16, className }) {
         return h('svg', {
@@ -343,10 +327,6 @@ window.__ModuleLoader__.load({
     ])
     const IconChevronRight = icon('0 0 16 16', [{ d: 'M6 12L9.29289 8.70711C9.68342 8.31658 9.68342 7.68342 9.29289 7.29289L6 4' }])
 
-    // ---------------------------------------------------------------- styles
-
-    // Values copied from the Automation tasks page and DSH's Button and menu
-    // primitives, renamed under the `dcj-` prefix; only theme tokens are shared.
     const CSS = `
 .dcj-page{width:100%;min-width:0;height:100%;min-height:0;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:14px;line-height:1.6;display:flex;overflow:hidden}
 .dcj-listPane{flex-direction:column;flex:1;min-width:0;min-height:0;display:flex}
@@ -458,8 +438,6 @@ window.__ModuleLoader__.load({
 @media (pointer:coarse){.dcj-searchField input{font-size:16px}.dcj-filterTab,.dcj-btn,.dcj-btnSm,.dcj-iconButton,.dcj-footerLink,.dcj-menuItem{min-height:40px}.dcj-iconButton{min-width:40px}.dcj-filters{gap:4px 8px}}
 `
 
-    // ------------------------------------------------------------- helpers
-
     const cx = (...names) => names.filter(Boolean).join(' ')
 
     function formatAbsolute(iso, locale) {
@@ -529,7 +507,6 @@ window.__ModuleLoader__.load({
       return fallback
     }
 
-    /** Close a menu on outside pointer down or Escape. */
     function useDismiss(open, onClose, rootRef) {
       useEffect(() => {
         if (!open) return undefined
@@ -551,8 +528,6 @@ window.__ModuleLoader__.load({
         }
       }, [open, onClose, rootRef])
     }
-
-    // ------------------------------------------------------------ components
 
     function SidebarIcon({ size }) {
       return h(IconAlarmClock, { size })
@@ -734,7 +709,6 @@ window.__ModuleLoader__.load({
       }, [call, id])
 
       useEffect(() => { setRuns(undefined); setFailure(null); setNotice(null) }, [id])
-      // Reload the runs whenever the job's latest run changes.
       useEffect(() => { loadRuns() }, [loadRuns, lastKey])
 
       const togglePause = async () => {
@@ -925,8 +899,6 @@ window.__ModuleLoader__.load({
       }))
     }
 
-    // ---------------------------------------------------------------- plugin
-
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
@@ -946,7 +918,6 @@ window.__ModuleLoader__.load({
           return () => tag.remove()
         }, 'cron-jobs: styles')
 
-        /** One call to the Host half; a carrier failure becomes an error result. */
         const call = async (endpoint, payload) => {
           try {
             const response = await fetch(API_BASE + endpoint, {

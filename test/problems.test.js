@@ -116,7 +116,6 @@ test('a handler that fails on a problem event does not feed itself', async () =>
   await tick()
   await tick()
   assert.equal(wakes.length, 0)
-  // Sync's note went to the fixer; the fixer's own failure, started by that event, to its target.
   assert.deepEqual(sent, [{ to: 'owner', text: '⚠️ Fixer failed (exit 1)\nboom' }])
   const runs = controller.history.runs(fixer.id)
   assert.equal(runs.length, 1)
@@ -135,7 +134,6 @@ test('watcher notes follow the same rule', async () => {
 
 const ERRORED = { text: '', reason: 'error', failure: { message: 'Your account can\'t receive replies from Claude right now', code: 'PROVIDER' } }
 const agentJob = { ...base, title: 'Plan review', prompt: 'Review the plan.' }
-// The handler's own turn (session-2) ends normally.
 const onlyFirst = failed => sessionId => sessionId === 'session-1' ? failed : { text: 'ok', reason: 'completed' }
 const settle = async () => { await tick(); await tick(); await tick() }
 

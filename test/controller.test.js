@@ -7,7 +7,6 @@ import { createRpcHandler } from '../src/rpc.js'
 
 const quiet = { info() {}, warn() {}, error() {} }
 
-/** Cron stand-in: records pause state and lets the test fire ticks. */
 function fakeCron() {
   const timers = new Map()
   class FakeCron {
@@ -28,7 +27,6 @@ function fakeCron() {
 
 const okResult = { ok: true, exitCode: 0, signal: null, timedOut: false, aborted: false, stdout: 'hello\n', stderr: '', stdoutDropped: 0, durationMs: 7 }
 
-/** A command runner whose runs finish only when the test says so. */
 function controllableRun() {
   const pending = []
   return {
@@ -131,13 +129,11 @@ test('pause holds the timer and survives a restart; config disabled wins over it
   assert.equal(paused.job.state, 'paused')
   assert.equal(paused.job.nextRunAt, null)
   assert.equal(first.timers.get('* * * * *').paused, true)
-  // A tick that still arrives while paused does nothing.
   first.timers.get('* * * * *').fire()
   await settle()
   assert.equal(first.commands.pending.length, 0)
   await first.controller.stop()
 
-  // Restart with the same store: the timer starts held.
   const second = setup([{ name: 'a', cron: '* * * * *', command: 'true' }], { history })
   assert.equal(second.timers.get('* * * * *').paused, true)
   assert.equal(second.controller.list()[0].state, 'paused')
@@ -217,7 +213,6 @@ test('the watchdog runs a tick whose timer was lost, logs it once, and skips pau
   const armed = []
   class LostCron {
     constructor(pattern) { this.pattern = pattern }
-    // The timer never fired: its due time stays in the past.
     nextRun() { return new Date('2026-11-08T19:23:00Z') }
     arm() { armed.push(this.pattern) }
     pause() {}
@@ -251,7 +246,7 @@ test('a lost CronTimer tick runs once through the watchdog, never twice', async 
   }).start()
   try {
     const timer = controller.entries.get('a').timer
-    timer.clear() // the timeout is lost
+    timer.clear()
     clock = new Date('2026-11-08T19:24:30Z')
     assert.deepEqual(controller.checkOverdue(), ['a'])
     assert.deepEqual(controller.checkOverdue(), [], 'one re-arm per lost tick')
@@ -259,7 +254,7 @@ test('a lost CronTimer tick runs once through the watchdog, never twice', async 
     assert.equal(runs, 1)
     assert.equal(controller.get('a').nextRunAt, '2026-11-08T20:23:00.000Z')
     assert.deepEqual(controller.checkOverdue(), [])
-    timer.wake() // a stray late wake of the old timeout finds nothing due
+    timer.wake()
     await new Promise(resolve => setTimeout(resolve, 20))
     assert.equal(runs, 1)
   } finally {

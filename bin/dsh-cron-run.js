@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Run one job now, outside its schedule: the same call as Run now on the Cron
- * tasks page, so the run lands in the job's history and run log. It goes
- * through the plugin's request inbox under $DSH_HOME/cron-jobs/requests.
- */
 import { parseArgs } from 'node:util'
 import { sendRequest } from '../src/requests.js'
 

@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Emit an event for dsh-cron-jobs: every job whose `on` matches the channel
- * runs. The event goes through the plugin's inbox directory under
- * $DSH_HOME/cron-jobs/events, so it needs no port or token, and it waits
- * there while DSH is not running.
- */
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { defaultEventDir, isChannel } from '../src/events.js'

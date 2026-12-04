@@ -44,12 +44,10 @@ test('events whose wake finds no route to the model are held and run when the ro
   controller.emit(note('Sync failed'))
   await settle()
   assert.equal(state.wakes.length, 1)
-  // The failure still reaches the target, with the facts a channel needs to word it and later drop it.
   assert.equal(state.sent.length, 1)
   assert.deepEqual(state.sent[0].problem, { kind: 'model-route-unavailable', state: 'open', provider: 'claude-code', model: 'claude-opus-5-5', since: NOW.toISOString() })
   assert.match(state.sent[0].text, /could not wake the agent/)
   assert.equal(history.held.entries().next().done, false)
-  // No timer retries it: nothing happens until the route comes back.
   await settle()
   await controller.modelsChanged()
   assert.equal(state.wakes.length, 1)
@@ -59,7 +57,6 @@ test('events whose wake finds no route to the model are held and run when the ro
   assert.equal(state.wakes.length, 2)
   assert.match(state.wakes[1].text, /Sync failed/)
   assert.equal(history.held.entries().next().done, true)
-  // The target is told once that the route is back, to the same place the failure note went.
   const back = state.sent.at(-1)
   assert.deepEqual(back.problem, { kind: 'model-route-unavailable', state: 'cleared', provider: 'claude-code', model: 'claude-opus-5-5', since: NOW.toISOString() })
   assert.equal(back.to, 'owner')

@@ -1,27 +1,10 @@
-/**
- * The event inbox: a directory where anything on this machine drops one JSON
- * file per event (bin/dsh-cron-event.js), for the running plugin to pick up.
- * It needs no port, token or network path into DSH, and events wait there
- * while DSH is down. Same design as the Telegram plugin's outbox.
- *
- * Files: `<id>.json` waiting, `<id>.processing` taken by the plugin and kept
- * until every run it started has begun (put back as `.json` after a restart),
- * `<id>.result.json` the matched jobs, written only when the sender waits.
- */
 import { randomUUID } from 'node:crypto'
 import { watch } from 'node:fs'
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-/** Result files nobody collected are removed after this long. */
 const RESULT_TTL_MS = 3600 * 1000
 
-/**
- * Write one event atomically.
- * @param {{ channel: string, data?: any, text?: string, key?: string, source?: string }} event
- * @param {{ dir: string, wait?: boolean }} options - `wait` asks the plugin for a result file.
- * @returns {Promise<string>} The event's file id.
- */
 export async function enqueueEvent(event, { dir, wait = false }) {
   await mkdir(dir, { recursive: true, mode: 0o700 })
   const id = `${Date.now()}-${randomUUID().slice(0, 8)}`
@@ -31,10 +14,6 @@ export async function enqueueEvent(event, { dir, wait = false }) {
   return id
 }
 
-/**
- * Wait for the plugin's result for one event.
- * @returns {Promise<object | undefined>} undefined after the timeout.
- */
 export async function waitForEventResult(id, { dir, timeoutMs }) {
   const path = join(dir, `${id}.result.json`)
   const deadline = Date.now() + timeoutMs
@@ -44,28 +23,18 @@ export async function waitForEventResult(id, { dir, timeoutMs }) {
       await rm(path, { force: true })
       return result
     } catch {
-      // Not written yet.
     }
     if (Date.now() >= deadline) return undefined
     await new Promise(resolve => setTimeout(resolve, 100))
   }
 }
 
-/**
- * Plugin side: read events from the inbox, oldest first.
- * @param {object} options
- * @param {string} options.dir
- * @param {(input: object, ack: () => void) => object | Promise<object>} options.handle - Dispatches one file (an event, or a request: requests.js); calls ack once it may be deleted. Its result is written for a waiting sender. Throws for a malformed file.
- * @param {(error: unknown) => void} options.onError
- * @param {number} [options.intervalMs] - Rescan period; file watching only speeds it up.
- */
 export function createEventSpool({ dir, handle, onError, intervalMs = 1000 }) {
   let timer
   let watcher
   let draining
   let again = false
   let stopped = false
-  /** Files handed to jobs and not yet released. */
   const held = new Set()
 
   async function recover() {
@@ -107,7 +76,6 @@ export function createEventSpool({ dir, handle, onError, intervalMs = 1000 }) {
         if (acked) return
         acked = true
         held.delete(claimed)
-        // Its runs have started, so the file goes even after a stop.
         rm(claimed, { force: true }).catch(onError)
       }
       try {
@@ -116,7 +84,6 @@ export function createEventSpool({ dir, handle, onError, intervalMs = 1000 }) {
         outcome = { ok: true, ...result }
       } catch (error) {
         if (error?.code === 'unavailable') {
-          // The scheduler is stopping: back in line for the next start, and no more reading.
           stopped = true
           held.delete(claimed)
           await rename(claimed, join(dir, name)).catch(onError)
@@ -155,13 +122,11 @@ export function createEventSpool({ dir, handle, onError, intervalMs = 1000 }) {
         watcher = watch(dir, () => { void drain() })
         watcher.on('error', () => {})
       } catch {
-        // The interval still picks events up.
       }
       timer = setInterval(() => { void drain() }, intervalMs)
       timer.unref?.()
       await drain()
     },
-    /** Stop reading; held events stay as .processing and come back at the next start. */
     async stop() {
       stopped = true
       if (timer !== undefined) clearInterval(timer)

@@ -8,7 +8,6 @@ const quiet = { info() {}, warn() {}, error() {} }
 const settle = () => new Promise(resolve => setImmediate(resolve))
 const NOW = new Date('2026-11-08T12:00:00.000Z')
 
-/** Schedule-timer stand-in: remembers its options and lets the test fire it. */
 function fakeTimers() {
   const timers = []
   class FakeTimer {
@@ -157,7 +156,6 @@ test('a run missed while DSH was down happens once at startup', async () => {
   const first = setup({ history })
   const job = await first.controller.create({ ...reminder, schedule: { cron: '0 9 * * *', timeZone: 'America/New_York' } })
   await first.controller.stop()
-  // Restart two days later: the saved next run is in the past.
   const later = new Date('2026-11-10T20:00:00.000Z')
   const second = setup({ history, now: () => later })
   const [timer] = second.timers

@@ -79,8 +79,6 @@ test('the final answer is the last text block when one message holds several, an
   const message = content => ({ type: 'assistant/message', data: { message: { role: 'assistant', content } } })
   const log = [
     { type: 'user/message', data: { id: 'm1', role: 'user', content: [] } },
-    // A provider that runs its own tool loop: each call is announced in a message of its own,
-    // and its texts all land in the step's one message.
     message([{ type: 'tool-call', id: 'c1', name: 'Bash', arguments: '{}' }]),
     message([
       { type: 'text', text: 'Checking the mailbox first.' },
@@ -147,7 +145,6 @@ test('sendMessage waits for a service that is not running, and gives up after th
   assert.deepEqual(await stopped, { status: 'stopped', attempts: 0, error: 'no service named chat is running' })
 })
 
-/** A runner with a recording channel; `answers` maps message ids to the agent's answer. */
 function deliverySetup(job, { result = ok(), defaults = { deliver: NOTIFY }, answer, sendImpl } = {}) {
   const history = new HistoryStore({ table: memoryTable(), logger: quiet })
   const sent = []
@@ -363,16 +360,10 @@ test('the final answer follows a fallback model continuation into the next turn'
   assert.deepEqual(finalAnswer(stopped, 'm1'), { done: false })
   const log = [...stopped, ...turn('notice', ['Done on the fallback'], 'completed', 2)]
   assert.deepEqual(finalAnswer(log, 'm1'), { done: true, text: 'Done on the fallback', reason: 'completed' })
-  // Any other stop still ends the answer.
   const user = [...turn('m1', ['partial'], null), { type: 'turn/end', data: { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } } }]
   assert.deepEqual(finalAnswer(user, 'm1'), { done: true, text: 'partial', reason: 'aborted', cause: 'user' })
 })
 
-/**
- * One copy of the scheduler, as index.js builds it, with the real
- * sendMessage and a channel that is there only while `channel.up` is set.
- * Aborting `signal` is the unload (a profile reload or a DSH restart).
- */
 function schedulerCopy({ jobs, history, channel, records, answer }) {
   const unload = new AbortController()
   const controller = new CronJobs({
@@ -408,7 +399,6 @@ for (const [kind, job, text, sessionId] of [
     const records = []
     const run = () => history.runs(job.name)[0]
 
-    // The channel's plugin is unloaded when the result is ready.
     const first = schedulerCopy({ jobs: [job], history, channel, records })
     first.controller.start()
     const runner = first.runner(job.name)
@@ -417,14 +407,12 @@ for (const [kind, job, text, sessionId] of [
     assert.equal(run().delivery.status, 'pending')
     assert.equal(run().delivery.error, 'no service named chat is running')
 
-    // DSH restarts before the channel comes back.
     await first.controller.stop()
     first.unload.abort()
     await drain(runner)
     assert.equal(sent.length, 0)
     assert.equal(run().delivery.status, 'pending')
 
-    // The next start resumes it; the channel loads a little after the scheduler.
     const second = schedulerCopy({ jobs: [job], history, channel, records })
     second.controller.start()
     setTimeout(() => { channel.up = true }, 20)

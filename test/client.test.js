@@ -1,5 +1,3 @@
-// The browser half registers itself under an id that must equal the package
-// name, or DSH's module loader never finds it and the Cron tasks page breaks.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'

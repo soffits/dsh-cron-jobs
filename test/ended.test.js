@@ -9,7 +9,6 @@ const settle = () => new Promise(resolve => setImmediate(resolve))
 const HOUR = 3600_000
 const START = new Date('2026-11-08T12:00:00.000Z')
 
-/** Schedule-timer stand-in: fires only when the test says so. */
 function fakeTimers() {
   const timers = []
   class FakeTimer {
@@ -33,7 +32,6 @@ function fakeTimers() {
   return { FakeTimer, timers }
 }
 
-/** A scheduler on a clock the test moves; `lines` collects info logs and `records` the run log. */
 function setup({ jobs = [], history = new HistoryStore({ table: memoryTable(), logger: quietLogger() }), retention, sweepMs = 0, wake, run } = {}) {
   const clock = { time: START.getTime() }
   const lines = []
@@ -62,7 +60,6 @@ function quietLogger() {
 
 const oneShot = { title: 'Check the parcel', command: 'true', schedule: { at: '2026-11-08T13:00:00Z' }, target: { kind: 'new' } }
 
-/** Create a one-time job and let it run, so it ends. */
 async function endOneShot(env, input = oneShot) {
   const job = await env.controller.create(input)
   env.timers.at(-1).fire()
@@ -289,7 +286,6 @@ test('the plugin passes the row setting through: an expired job goes at startup,
       get: () => undefined,
       inject: () => {},
     }
-    // The stored job has to be in the table before the scheduler reads it.
     tables.tasks = memoryTable()
     await tables.tasks.put('job-old00001', ended('job-old00001'))
     apply(ctx, Config(retention === undefined ? {} : { endedRetentionHours: retention }))

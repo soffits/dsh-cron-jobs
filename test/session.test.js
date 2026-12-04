@@ -72,7 +72,6 @@ test('a requested model is checked first and set on the new session before the p
   ])
   assert.deepEqual(calls[1][1], model)
   assert.deepEqual(calls[4][1], model)
-  // The model is not a session-create field.
   assert.deepEqual(calls[2][1], {})
 })
 
@@ -112,8 +111,6 @@ test('fails clearly without a session controller', async () => {
   await assert.rejects(deliverToSession({ get: () => undefined }, { sessionId: 's', text: 't' }, { waitMs: 0 }), /cannot resume sessions/)
 })
 
-// 2026-11-16: a catch-up run fired ten seconds after a DSH start, before the
-// session services were registered, and failed with "no sessionController".
 test('a run at startup waits for the session services instead of failing', async () => {
   const fresh = fakeHost()
   let ready = false
@@ -129,7 +126,6 @@ test('a run at startup waits for the session services instead of failing', async
   ready = false
   setTimeout(() => { ready = true }, 40)
   const lateOld = { get: name => (ready ? old.ctx.get(name) : undefined) }
-  // The registry arrives with the rest, so the pin is still seen.
   await assert.rejects(deliverToSession(lateOld, { sessionId: 'session-old', text: 't' }, { pollMs: 5 }), /pinned/)
   ready = false
   setTimeout(() => { ready = true }, 40)

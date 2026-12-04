@@ -1,7 +1,3 @@
-// Loads the plugin into DSH's real Cordis runtime with DSH's real Connection
-// service, so the Web page's routes are tested the way DSH mounts them. A
-// hand-written fake of `ctx.connection` missed that `rpc.handle` throws for
-// outside plugins, which left the page with HTTP 405.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -30,7 +26,6 @@ async function host() {
   root.plugin(WebServer)
   root.plugin(StorageDomain)
   let connection
-  // Same shape as DSH's client-connection plugin: it injects only credentials.
   root.plugin({
     name: 'client-connection',
     inject: ['credentials'],
@@ -53,7 +48,6 @@ const owner = { principal: { kind: 'owner' } }
 test('the page routes are mounted on the /api channel and answer the owner', async (t) => {
   const { root, api } = await host()
   const fiber = root.plugin(plugin, plugin.Config({ jobs: [{ name: 'a', cron: '0 0 1 1 *', command: 'true' }] }))
-  // Dispose even when an assertion fails, so armed jobs don't keep the test alive.
   t.after(() => fiber.dispose())
 
   let response
@@ -76,7 +70,6 @@ test('the page routes are mounted on the /api channel and answer the owner', asy
   const bad = await api.fetch(post('list', 'not json'), owner)
   assert.equal(bad.status, 400)
 
-  // DSH itself keeps everyone but the owner away from exact /api routes.
   const guest = await api.fetch(post('list'), { principal: { kind: 'guest' } })
   assert.equal(guest.status, 403)
 

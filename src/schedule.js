@@ -3,21 +3,7 @@ import {
   RRule, canonicalizeTimeZone, formatFourDigitYearInstant, parseLocalCalendar, parseOffsetInstant, resolveLocalInstant,
 } from '@deepseek-ai/dsh-util-time'
 
-/**
- * Job schedules: a cron expression (croner), an RFC 5545 DTSTART/RRULE pair
- * (DSH's own bounded RRULE engine from @deepseek-ai/dsh-util-time, the one the
- * built-in Schedule uses, so rules behave the same), or one instant.
- *
- * A parsed schedule answers `next(afterMs)`: the first occurrence strictly
- * after a time, or undefined once the schedule is used up.
- */
-
-/** A schedule the user wrote that cannot be used; `code` says which part. */
 export class ScheduleError extends Error {
-  /**
-   * @param {'invalid_rule' | 'invalid_time_zone' | 'not_future'} code
-   * @param {string} message
-   */
   constructor(code, message) {
     super(message)
     this.name = 'ScheduleError'
@@ -25,33 +11,12 @@ export class ScheduleError extends Error {
   }
 }
 
-/**
- * @typedef {{ kind: 'cron', expression: string, timeZone?: string }
- *   | { kind: 'rrule', rrule: string }
- *   | { kind: 'at', at: string, timeZone?: string }} ScheduleSpec
- *   The stored form. `at` is a UTC instant; its `timeZone` is only for display.
- */
-
-/**
- * @typedef {object} Schedule
- * @property {ScheduleSpec} spec
- * @property {string | undefined} timeZone - Zone used for local times; undefined means the host zone.
- * @property {(afterMs: number) => Date | undefined} next
- */
-
-/**
- * Parse a stored schedule.
- * @param {ScheduleSpec} spec
- * @returns {Schedule}
- * @throws {ScheduleError}
- */
 export function parseSchedule(spec) {
   switch (spec?.kind) {
     case 'cron': {
       let cron
       try {
         cron = new Cron(spec.expression, { timezone: spec.timeZone || undefined, paused: true })
-        // croner checks the zone only when it computes a time.
         cron.nextRun()
       } catch (error) {
         throw new ScheduleError(/time ?zone/i.test(String(error?.message)) ? 'invalid_time_zone' : 'invalid_rule', `cron: ${describe(error)}`)
@@ -94,15 +59,6 @@ export function parseSchedule(spec) {
   }
 }
 
-/**
- * Build a stored schedule from user input with exactly one of cron, rrule or
- * at. A cron expression and an `at` without an offset need a time zone, so a
- * job never silently runs on the host's clock.
- *
- * @param {{ cron?: string, rrule?: string, at?: string, timeZone?: string }} input
- * @returns {ScheduleSpec}
- * @throws {ScheduleError}
- */
 export function scheduleFromInput({ cron, rrule, at, timeZone }) {
   const given = [cron, rrule, at].filter(value => value !== undefined && value !== '')
   if (given.length !== 1) throw new ScheduleError('invalid_rule', 'give exactly one of cron, rrule or at')
@@ -120,7 +76,6 @@ export function scheduleFromInput({ cron, rrule, at, timeZone }) {
   return { kind: 'at', at: parseAt(at.trim(), zone), ...(zone ? { timeZone: zone } : {}) }
 }
 
-/** A one-time `at`: RFC 3339 with an offset, or a local date-time read in `zone`. */
 function parseAt(text, zone) {
   const instant = parseOffsetInstant(text)
   if (instant.kind === 'accepted') return iso(instant.epoch)
@@ -150,7 +105,6 @@ function iso(epoch) {
   return text
 }
 
-/** Short human form of a schedule, for lists. */
 export function describeSchedule(spec) {
   switch (spec?.kind) {
     case 'cron': return spec.timeZone ? `cron ${spec.expression} (${spec.timeZone})` : `cron ${spec.expression}`
@@ -160,26 +114,9 @@ export function describeSchedule(spec) {
   }
 }
 
-/** Longest single wait; longer waits are split so timers never overflow. */
 export const MAX_TIMER_MS = 6 * 3600 * 1000
 
-/**
- * A timer for a parsed schedule with the part of croner's interface the
- * controller uses (`nextRun`, `pause`, `resume`, `stop`).
- *
- * `first` sets the first occurrence, which may be in the past: a stored job
- * whose saved next run passed while DSH was down fires once right away, then
- * continues from the present. Without `first`, the next occurrence after now.
- */
 export class ScheduleTimer {
-  /**
-   * @param {Schedule} schedule
-   * @param {object} options
-   * @param {(occurrence: Date) => void} options.onFire
-   * @param {Date} [options.first]
-   * @param {() => number} [options.now]
-   * @param {boolean} [options.paused]
-   */
   constructor(schedule, { onFire, first, now = Date.now, paused = false }) {
     this.schedule = schedule
     this.onFire = onFire
@@ -191,7 +128,6 @@ export class ScheduleTimer {
     this.arm()
   }
 
-  /** The next occurrence, or null when the schedule is used up. */
   nextRun() {
     return this.due ?? null
   }
@@ -202,7 +138,6 @@ export class ScheduleTimer {
     return true
   }
 
-  /** Resume from the present: occurrences that passed while paused are skipped. */
   resume() {
     if (this.stopped) return false
     this.paused = false
@@ -233,7 +168,6 @@ export class ScheduleTimer {
     this.timer = undefined
     if (this.paused || this.stopped || this.due === undefined) return
     const occurrence = this.due
-    // A timer can fire a little early, and long waits are split.
     if (occurrence.getTime() > this.now()) return this.arm()
     this.due = this.schedule.next(Math.max(this.now(), occurrence.getTime()))
     this.arm()
@@ -241,23 +175,7 @@ export class ScheduleTimer {
   }
 }
 
-/**
- * A cron timer with croner's constructor shape (`pattern, { timezone, paused },
- * callback`) built on {@link ScheduleTimer}; the controller's default for
- * config cron jobs.
- *
- * croner's own timer is not used. croner 10's could silently skip a tick
- * (fixed in 11): when its timeout woke a little before the due time, it
- * re-armed with a due time computed again from "now", which could already be
- * past it. ScheduleTimer keeps the due occurrence fixed until it has fired,
- * so the controller's watchdog can see a tick that did not run.
- */
 export class CronTimer extends ScheduleTimer {
-  /**
-   * @param {string} pattern
-   * @param {{ timezone?: string, paused?: boolean, now?: () => number }} [options]
-   * @param {() => void} [callback]
-   */
   constructor(pattern, { timezone, paused = false, now = Date.now } = {}, callback = () => {}) {
     const schedule = parseSchedule({ kind: 'cron', expression: pattern, ...(timezone ? { timeZone: timezone } : {}) })
     super(schedule, { onFire: () => callback(), paused, now })

@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Apply a declared set of jobs to the running dsh-cron-jobs plugin (or plan
- * it with --dry-run), through its request inbox under
- * $DSH_HOME/cron-jobs/requests. See "Declared sets" in the README.
- */
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { sendRequest } from '../src/requests.js'

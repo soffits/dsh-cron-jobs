@@ -1,17 +1,6 @@
-/**
- * Declared sets: jobs kept in a file somewhere else (a repository, a home's
- * config) and applied here as a whole, the way `kubectl apply --prune` works
- * with an ApplySet. Each member is an ordinary stored job tagged
- * `declared: { set, key }`; applying a set creates the keys that are new,
- * changes only the fields that differ, and removes the members that left the
- * list. Jobs made with the tools and members of other sets are never touched.
- *
- * This module plans; `CronJobs.applyDeclared` carries the plan out.
- */
 import { checkPatterns } from './events.js'
 import { scheduleFromInput } from './schedule.js'
 
-/** A declared set that cannot be applied; nothing was changed. `code` is invalid_set or invalid_job. */
 export class DeclaredSetError extends Error {
   constructor(code, message) {
     super(message)
@@ -20,11 +9,9 @@ export class DeclaredSetError extends Error {
   }
 }
 
-/** Set names and keys: letters, digits and . _ - (a key is usually a slug like plan-review). */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u
 export const MAX_DECLARED_JOBS = 1000
 
-/** The fields a declared entry sets; everything else on a stored job (run state, dates) is the plugin's. */
 export const MANAGED_FIELDS = Object.freeze(['title', 'prompt', 'command', 'schedule', 'on', 'once', 'coalesceSeconds', 'maxRunsPerHour', 'cwd', 'preset', 'target', 'deliver', 'model', 'timeoutSeconds', 'paused'])
 
 const ENTRY_FIELDS = new Set(['key', 'adopt', 'title', 'prompt', 'command', 'cron', 'rrule', 'at', 'timeZone', 'on', 'once', 'coalesceSeconds', 'maxRunsPerHour', 'cwd', 'preset', 'target', 'sessionId', 'deliver', 'model', 'timeoutSeconds', 'paused'])
@@ -34,14 +21,6 @@ export function checkSetName(set) {
   return set
 }
 
-/**
- * One entry of a declared set as the managed fields of a stored job.
- * Entry fields follow the create tool (flat cron/rrule/at/timeZone,
- * deliver as "<service>:<address>" or "none"), plus `key`, `adopt`,
- * `preset`, `timeoutSeconds` and `paused`.
- * @returns {{ key: string, adopt?: string, desired: object }}
- * @throws {DeclaredSetError}
- */
 export function desiredJob(entry, index = 0) {
   const where = `jobs[${index}]`
   if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) throw new DeclaredSetError('invalid_job', `${where} must be an object`)
@@ -105,7 +84,6 @@ function target(entry) {
   return { kind }
 }
 
-/** "<service>:<address>", "none", or omitted / "default" for the plugin's target. */
 export function parseDeliver(value) {
   if (value === undefined || value === null || value === 'default') return undefined
   if (value === false || value === 'none') return false
@@ -124,7 +102,6 @@ function model(value) {
   return { provider: value.provider, model: value.model, ...(typeof value.reasoningEffort === 'string' && value.reasoningEffort !== '' ? { reasoningEffort: value.reasoningEffort } : {}) }
 }
 
-/** The managed fields of a stored job, in the same shape as desiredJob's. */
 export function currentJob(record) {
   const out = {}
   for (const field of MANAGED_FIELDS) {
@@ -135,7 +112,6 @@ export function currentJob(record) {
   return out
 }
 
-/** Fields whose values differ: { field: { from, to } } (undefined = unset). */
 export function differences(current, desired) {
   const changes = {}
   for (const field of MANAGED_FIELDS) {
@@ -151,12 +127,6 @@ function canonical(value) {
     : inner))
 }
 
-/**
- * What applying `entries` as set `set` would do to `stored` (every stored job).
- * @param {{ set: string, entries: unknown[], stored: object[], prune?: boolean }} input
- * @returns {{ create: object[], update: object[], adopt: object[], remove: object[], unchanged: object[] }}
- * @throws {DeclaredSetError} for any invalid entry, a duplicate key, or an adopt that would take another set's job; nothing is planned then.
- */
 export function planDeclared({ set, entries, stored, prune = true }) {
   checkSetName(set)
   if (!Array.isArray(entries)) throw new DeclaredSetError('invalid_set', 'jobs must be a list')

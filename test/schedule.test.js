@@ -91,13 +91,8 @@ test('ScheduleTimer waits across long gaps and ends when the schedule is used up
 })
 
 test('CronTimer keeps a due tick when its timeout wakes early and the clock passes the due time meanwhile', () => {
-  // croner's own timer drops this tick for a timer that has not fired yet:
-  // after an early wake it computes the due time again from "now", which by
-  // then is past it, and moves on to the next hour.
   const due = Date.parse('2026-11-08T19:23:00Z')
   let clock = due - 4000
-  // The first read after the wake sees 1 ms before the due time; every later
-  // read is at the due time, as when the clock ticks during the wake.
   let early = false
   const now = () => {
     if (!early) return clock
@@ -109,11 +104,11 @@ test('CronTimer keeps a due tick when its timeout wakes early and the clock pass
   try {
     assert.equal(timer.nextRun().getTime(), due)
     clock = due
-    early = true // the timeout wakes 1 ms early
+    early = true
     timer.wake()
     assert.deepEqual(fired, [], 'nothing runs before the due time')
     assert.equal(timer.nextRun().getTime(), due, 'the due tick is kept')
-    timer.wake() // the re-armed timeout
+    timer.wake()
     assert.deepEqual(fired, [due])
     assert.equal(timer.nextRun().toISOString(), '2026-11-08T20:23:00.000Z')
   } finally {
@@ -122,9 +117,6 @@ test('CronTimer keeps a due tick when its timeout wakes early and the clock pass
 })
 
 test('a cron schedule always moves forward across daylight-saving changes', () => {
-  // croner 10 answered a time in the past for a reference inside the
-  // repeated hour of a fall back (06:00Z -> 05:23Z), so a timer armed then
-  // fired over and over. Fall back 2026-11-01, spring forward 2026-03-08.
   const cases = [
     ['23 * * * *', '2026-11-01T04:00:00Z', '2026-11-01T08:00:00Z', 4],
     ['*/5 * * * *', '2026-11-01T05:00:00Z', '2026-11-01T07:00:00Z', 23],

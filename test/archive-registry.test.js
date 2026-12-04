@@ -1,10 +1,3 @@
-// Runs archive, pin and unarchive against DSH's real Workspace registry,
-// storage hub, domain layer and JSON storage backend inside Cordis, so the
-// refusals the plugin relies on (an active session is not archived, a pinned
-// one loses its pin when archived, an archived one must be unarchived before
-// it can run) come from DSH itself and not from a fake. Only the agent and the
-// session store are stand-ins; the `workspace/session-activity` listener is
-// the same rule DSH's agent registry installs (running agent -> `turn`).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -19,7 +12,6 @@ import { archiveWhenIdle, deliverToSession } from '../src/session.js'
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
-/** A live agent whose turn the test ends by hand. */
 function fakeAgent(id, cwd) {
   let finish = () => {}
   let idle = Promise.resolve()
@@ -100,7 +92,6 @@ test('the real registry archives a session only after its turn ends', async (t) 
   const agent = add('session-a')
   agent.followup({ id: 'm1', role: 'user', content: [], source: { kind: 'schedule' } })
   assert.equal(agent.status, 'running')
-  // DSH refuses to archive a running session.
   await assert.rejects(registry.archiveSession('session-a'), { name: 'WorkspaceActiveSessionError' })
 
   const done = archiveWhenIdle(ctx, 'session-a', { retryMs: 5 })
@@ -112,8 +103,6 @@ test('the real registry archives a session only after its turn ends', async (t) 
 })
 
 test('a session whose turn a DSH stop cut off stays out of the archive', async (t) => {
-  // 2026-11-16: a job's session was archived as DSH stopped, so the restart resumer, which skips
-  // archived sessions, never handed its cut turn back for the rerun.
   const { ctx, registry, add } = await host(t)
   const cut = add('session-c')
   cut.session.log.push({ type: 'turn/start', data: { turn: 1 } },

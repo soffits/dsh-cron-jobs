@@ -49,7 +49,6 @@ test('apply opens history, arms jobs, serves the page channel and cleans up', as
   const route = handlers.get(`${CHANNEL}/list`)
   assert.deepEqual(route.methods, ['POST'])
   const handler = async endpoint => (await handlers.get(`${CHANNEL}/${endpoint}`).fetch(new Request('http://dsh.test/', { method: 'POST', body: '{}' }))).json()
-  // The channel answers once the history store is open and the jobs are armed.
   let listed
   for (let i = 0; i < 50; i++) {
     listed = await handler('list')
@@ -94,7 +93,6 @@ test('dsh.started fires once per process, and the inbox feeds jobs', async () =>
   assert.deepEqual(await waitForEventResult(id, { dir: defaultEventDir(), timeoutMs: 3000 }), { ok: true, matched: ['ci'] })
   await effects[0]()
 
-  // A reload in the same process does not emit it again.
   const second = makeCtx()
   apply(second.ctx, Config({ events: { coalesceSeconds: 0 }, jobs: [{ name: 'after-restart', command: 'true', on: ['dsh.started'] }] }))
   await new Promise(resolve => setTimeout(resolve, 200))

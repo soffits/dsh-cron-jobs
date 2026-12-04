@@ -179,8 +179,6 @@ test('a saved run keeps the reason a wake failed', async () => {
   assert.equal(run.error, 'model nope/m is not available')
 })
 
-// Reuse and auto-archive -----------------------------------------------------
-
 import { HistoryStore, memoryTable } from '../src/history.js'
 
 const quiet = { info() {}, warn() {}, error() {} }
@@ -242,7 +240,6 @@ test('within the reuse window the prompt goes into the previous session; after i
   assert.match(calls.reuse[0].text, /new mail/)
   assert.equal(calls.wake.length, 1)
 
-  // 2.5 h after the session was opened, though only 1 h after its reuse.
   advance(1 * HOUR)
   const third = await runner.tick()
   assert.equal(third.sessionId, 'session-2')
@@ -316,7 +313,6 @@ test('a later run that reuses the session takes over its archive', async () => {
   let releaseFirst
   const { runner, history, calls, advance } = reuseSetup({ prompt: 'p', autoArchive: true, reuseWithinHours: 5 }, {
     settleImpl: async (sessionId, { isLatest, lock }) => {
-      // The first wait holds until the second run has delivered; later waits finish at once.
       if (calls.settle.length === 1) await new Promise(resolve => { releaseFirst = resolve })
       return lock(async () => (isLatest() ? { archive: 'archived' } : { archive: 'superseded' }))
     },

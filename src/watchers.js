@@ -1,16 +1,3 @@
-/**
- * Supervised watchers: long-running commands the plugin keeps alive. Each
- * stdout line becomes an event on the watcher's channel:
- *
- * - a JSON object line is the event's data (its string `id`, if any, is the
- *   dedupe key); `{"wakeAgent": false}` lines are ignored;
- * - any other non-empty line is the event's text.
- *
- * A watcher that exits is started again after a backoff (1 s doubling to
- * 5 min, back to 1 s once a run lasted a minute). One that stays down (no run
- * lasting `upAfterMs` for `downAlertMs`) sends one alert, and one line when it
- * is back. A `once` watcher runs a single time and is then done.
- */
 import { spawn } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -20,16 +7,12 @@ import { KILL_GRACE_MS } from './command.js'
 
 export const MIN_BACKOFF_MS = 1000
 export const MAX_BACKOFF_MS = 5 * 60 * 1000
-/** A run that lasts this long counts as up, and resets the backoff. */
 export const UP_AFTER_MS = 60 * 1000
-/** Down this long: one alert. */
 export const DOWN_ALERT_MS = 15 * 60 * 1000
-/** Longest stdout line read; the rest of a longer line is dropped. */
 export const MAX_LINE_CHARS = 64 * 1024
 const STDERR_TAIL_CHARS = 2000
 const WATCHER_ID = /^[A-Za-z0-9_.-]{1,80}$/
 
-/** A watcher definition that cannot be used. */
 export class WatcherInputError extends Error {
   constructor(message) {
     super(message)
@@ -38,7 +21,6 @@ export class WatcherInputError extends Error {
   }
 }
 
-/** Check a watcher definition; returns a clean copy. */
 export function checkWatcher(input) {
   const id = typeof input?.id === 'string' ? input.id.trim() : ''
   if (!WATCHER_ID.test(id)) throw new WatcherInputError('watcher id must be 1-80 letters, digits, _ . -')
@@ -55,7 +37,6 @@ export function checkWatcher(input) {
   }
 }
 
-/** Parse one stdout line into an event, or undefined to ignore it. */
 export function lineEvent(line, channel, source) {
   const text = line.replace(/\r$/, '')
   if (text.trim() === '') return undefined
@@ -72,22 +53,7 @@ export function lineEvent(line, channel, source) {
   return { channel, data: value, source }
 }
 
-/**
- * Runs and restarts a set of watchers.
- */
 export class WatcherSupervisor {
-  /**
-   * @param {object} options
-   * @param {(event: object) => void} options.emit - Receives each event.
-   * @param {{ info: Function, warn: Function }} options.logger
-   * @param {(entry: object) => Promise<void>} [options.record] - Run log.
-   * @param {(text: string, watcher: object, kind: 'watcher-down' | 'watcher-up') => Promise<void>} [options.notify] - Sends a down or back-up note.
-   * @param {(id: string) => Promise<void>} [options.onDone] - A once watcher finished.
-   * @param {string} [options.stateRoot] - Each watcher gets `<stateRoot>/<id>` as DSH_CRON_STATE_DIR.
-   * @param {() => number} [options.now]
-   * @param {object} [options.limits] - Backoff and alert times, for tests.
-   * @param {typeof spawn} [options.spawn]
-   */
   constructor({ emit, logger, record = async () => {}, notify = async () => {}, onDone = async () => {}, stateRoot, now = () => Date.now(), limits = {}, spawn: spawnImpl = spawn }) {
     this.emit = emit
     this.logger = logger
@@ -98,16 +64,10 @@ export class WatcherSupervisor {
     this.now = now
     this.limits = { minBackoffMs: MIN_BACKOFF_MS, maxBackoffMs: MAX_BACKOFF_MS, upAfterMs: UP_AFTER_MS, downAlertMs: DOWN_ALERT_MS, ...limits }
     this.spawn = spawnImpl
-    /** @type {Map<string, Watcher>} */
     this.watchers = new Map()
     this.stopped = false
   }
 
-  /**
-   * Make the running set match `definitions`: start new ones, stop removed
-   * ones, restart changed ones.
-   * @param {{ id: string, channel: string, command: string, cwd?: string, once?: boolean, source?: string }[]} definitions
-   */
   set(definitions) {
     if (this.stopped) return
     const wanted = new Map(definitions.map(def => [def.id, def]))
@@ -126,7 +86,6 @@ export class WatcherSupervisor {
     }
   }
 
-  /** Status of every watcher, for the page and the tools. */
   list() {
     return [...this.watchers.values()].map(watcher => watcher.view())
   }
@@ -258,7 +217,6 @@ class Watcher {
     }
   }
 
-  /** The run has lasted long enough to count as working. */
   up() {
     this.upTimer = undefined
     const { def, sup } = this
@@ -312,7 +270,6 @@ class Watcher {
     this.restartTimer.unref?.()
   }
 
-  /** Still down after the alert time: say so once. */
   down() {
     this.downTimer = undefined
     if (this.stopped || this.downSince === undefined || this.alerted) return
@@ -321,7 +278,6 @@ class Watcher {
     const minutes = Math.round((sup.now() - this.downSince) / 60000)
     const exit = this.lastExit
     const how = exit?.error ?? (exit?.signal ? `killed by ${exit.signal}` : `exit ${exit?.code}`)
-    // The last run's, not this.stderr: a restarted run may be going already, with its own empty tail.
     const stderr = (exit?.stderrTail ?? '').slice(-300)
     sup.record({ time: new Date(sup.now()).toISOString(), job: null, event: 'watcher-down', watcher: def.id, downMs: sup.now() - this.downSince })
     sup.notify(`⚠️ Watcher ${def.id} (${def.channel}) has been down for ${minutes} min (${this.restarts} restarts, last: ${how})${stderr ? `: ${stderr}` : ''}. Jobs on this channel only run on their schedule until it is back.`, def, 'watcher-down').catch(() => {})
@@ -346,12 +302,6 @@ class Watcher {
   }
 }
 
-/**
- * Stop a copy of this watcher left running by a DSH process that died
- * without stopping it (SIGKILL, OOM): its process group would otherwise keep
- * running next to the new copy. Only a process whose environment names this
- * watcher is touched, so a reused pid is safe.
- */
 async function reapStale(pidFile, id, logger) {
   const pid = Number((await readFile(pidFile, 'utf8').catch(() => '')).trim())
   if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return
@@ -361,7 +311,7 @@ async function reapStale(pidFile, id, logger) {
   try {
     process.kill(-pid, 'SIGTERM')
   } catch {
-    try { process.kill(pid, 'SIGTERM') } catch { /* gone */ }
+    try { process.kill(pid, 'SIGTERM') } catch { }
   }
 }
 
@@ -370,6 +320,6 @@ function killTree(child, signal) {
     if (process.platform !== 'win32' && child.pid !== undefined) process.kill(-child.pid, signal)
     else child.kill(signal)
   } catch {
-    try { child.kill(signal) } catch { /* gone */ }
+    try { child.kill(signal) } catch { }
   }
 }

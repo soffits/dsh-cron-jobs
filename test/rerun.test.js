@@ -18,7 +18,6 @@ async function until(check, what = 'condition') {
   }
 }
 
-/** Schedule-timer stand-in for stored jobs: the test fires it. */
 function fakeTimers() {
   const timers = []
   class FakeTimer {
@@ -41,10 +40,6 @@ function fakeTimers() {
   return { FakeTimer, timers }
 }
 
-/**
- * One copy of the scheduler. `answers` gives the end of each prompt's turn
- * in order (the last one repeats); `nextRun` is the config jobs' next tick.
- */
 function scheduler({ jobs = [], history, answers = [CUT, DONE], nextRun = null, rerun = {}, deliver = NOTIFY, now = () => NOW }) {
   const { FakeTimer, timers } = fakeTimers()
   const wakes = []
@@ -76,7 +71,6 @@ function scheduler({ jobs = [], history, answers = [CUT, DONE], nextRun = null, 
 }
 
 const checkIn = { name: 'Check-in', cron: '0 * * * *', agent: { prompt: 'Look around.' } }
-/** What dsh-restart-resume hands over for a cut turn of the job's run in `sessionId`. */
 const handOver = (controller, sessionId, id = 'Check-in') => controller.continueCut({ sessionId, principal: { kind: 'cron-job', id } })
 const newHistory = () => new HistoryStore({ table: memoryTable(), logger: quiet })
 const drain = async (controller) => {
@@ -164,7 +158,6 @@ test('a cut-off run seen while DSH stops is rerun by the next start once handed 
 test('a turn cut off before the plugin noticed is found by the next start and rerun', async () => {
   const history = newHistory()
   const id = await history.begin('Check-in', { trigger: 'schedule', startedAt: '2026-11-14T03:00:00.000Z' })
-  // Saved before turns were tracked: the prompt id sits on the pending delivery.
   await history.finish('Check-in', id, { status: 'woke', sessionId: 'session-old', delivery: { status: 'pending', ...NOTIFY, messageId: 'm-old' } })
   const { controller, reuses, sent, asked } = scheduler({ jobs: [checkIn], history })
   await until(() => history.runs('Check-in')[0].rerun?.status === 'pending', 'the cut-off found')
@@ -178,7 +171,6 @@ test('a turn cut off before the plugin noticed is found by the next start and re
   await controller.stop()
 })
 
-/** History with one cut-off run waiting for its rerun. */
 async function pendingRerun({ startedAt = '2026-11-14T03:00:00.000Z', later } = {}) {
   const history = newHistory()
   const id = await history.begin('Check-in', { trigger: 'schedule', startedAt })

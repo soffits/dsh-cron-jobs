@@ -67,7 +67,6 @@ test('a long-running watcher counts as up, says once it is back, and is stopped 
     notify: async text => { notes.push(text) },
     limits: { minBackoffMs: 10, maxBackoffMs: 10, upAfterMs: 150, downAlertMs: 50 },
   })
-  // Fails twice quickly, then stays up.
   const marker = join(await mkdtemp(join(tmpdir(), 'watchers-')), 'count')
   sup.set([{ id: 'w', channel: 'c', command: `n=$(cat ${marker} 2>/dev/null || echo 0); echo $((n+1)) > ${marker}; [ "$n" -ge 3 ] || { sleep 0.05; exit 1; }; sleep 30 & wait` }])
   await until(() => notes.length === 2)
@@ -113,7 +112,6 @@ test('a copy left running by a DSH that died is stopped before the new one start
   const gone = new Promise(resolve => orphan.on('exit', resolve))
   await mkdir(join(root, 'mail'), { recursive: true })
   await writeFile(join(root, 'mail', '.watcher.pid'), `${orphan.pid}\n`)
-  // A pid file naming a process of another watcher is left alone.
   const other = spawn('bash', ['-c', 'sleep 30'], { env: { ...process.env, DSH_CRON_WATCHER: 'other' }, detached: true, stdio: 'ignore' })
   await mkdir(join(root, 'feed'), { recursive: true })
   await writeFile(join(root, 'feed', '.watcher.pid'), `${other.pid}\n`)
