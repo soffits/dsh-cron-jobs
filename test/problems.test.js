@@ -13,6 +13,7 @@ const OPS = { via: 'notify', to: 'ops' }
 function setup({ problems, failWake = () => false, answer } = {}) {
   const wakes = []
   const sent = []
+  const froms = []
   const history = new HistoryStore({ table: memoryTable(), logger: quiet })
   const controller = new CronJobs({
     jobs: [],
@@ -32,9 +33,9 @@ function setup({ problems, failWake = () => false, answer } = {}) {
       return `session-${wakes.length}`
     },
     ...(answer ? { answer: async (sessionId) => answer(sessionId) } : {}),
-    send: async (target, message) => { sent.push({ to: target.to, text: message.text }); return { status: 'sent', attempts: 1 } },
+    send: async (target, message, from) => { sent.push({ to: target.to, text: message.text }); froms.push(from); return { status: 'sent', attempts: 1 } },
   }).start()
-  return { controller, wakes, sent, history }
+  return { controller, wakes, sent, history, froms }
 }
 
 const base = { cwd: '/tmp', target: { kind: 'new' }, schedule: { cron: '0 * * * *', timeZone: 'UTC' } }
@@ -208,3 +209,35 @@ for (const [name, answer] of [
     assert.equal(wakes.length, 1)
   })
 }
+
+test('every failure note carries its kind in from.problem, an ordinary result does not', async () => {
+  const { controller, froms } = setup()
+  const failing = await controller.create({ ...base, title: 'Sync', command: 'false' })
+  const gate = await controller.create({ ...base, title: 'Gate', command: 'false', prompt: 'Look.' })
+  const plain = await controller.create({ ...base, title: 'Report', command: 'echo' })
+  for (const job of [failing, gate, plain]) controller.runNow(job.id)
+  await tick()
+  const byJob = Object.fromEntries(froms.map(from => [from.job, from.problem]))
+  assert.deepEqual(byJob, { Sync: { kind: 'command-failed' }, Gate: { kind: 'gate-failed' }, Report: undefined })
+})
+
+test('a failed wake and a failed turn carry their kinds too', async () => {
+  const woken = setup({ failWake: () => true })
+  const job = await woken.controller.create(agentJob)
+  woken.controller.runNow(job.id)
+  await tick()
+  assert.deepEqual(woken.froms.map(from => from.problem), [{ kind: 'wake-failed' }])
+  const turn = setup({ answer: onlyFirst(ERRORED) })
+  const second = await turn.controller.create(agentJob)
+  turn.controller.runNow(second.id)
+  await settle()
+  assert.deepEqual(turn.froms.map(from => from.problem), [{ kind: 'turn-failed' }])
+  assert.equal(turn.froms[0].sessionId, 'session-1')
+})
+
+test('a watcher note carries its kind', async () => {
+  const { controller, froms } = setup()
+  await controller.notifyProblem('⚠️ Watcher mail down', { kind: 'watcher-down', watcher: 'mail', channel: 'mail.inbox' })
+  await controller.notifyProblem('✅ Watcher mail works again.', { kind: 'watcher-up', watcher: 'mail', channel: 'mail.inbox' })
+  assert.deepEqual(froms, [{ job: 'watcher mail', problem: { kind: 'watcher-down' } }, { job: 'watcher mail', problem: { kind: 'watcher-up' } }])
+})

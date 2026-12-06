@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.0
+
+- Every failure note now carries `from.problem` with its kind: `command-failed`, `gate-failed`, `wake-failed`, `rerun-failed`, `turn-failed`, `watcher-down` or `watcher-up`, the same kinds the problem events use. Until now only the note about a model route that is unavailable carried the field, so a channel could not tell a job's own failure note (a handler's failed turn, say, sent to the job's target because no handler could take it) from the job's answer without reading `text`. The note's text and where it goes are unchanged; the model-route note keeps its own `kind` and fields.
+
 ## 0.23.1
 
 - The text the model reads (the `schedule_*` tool and parameter descriptions, the prompt of a rerun and the label of an event block, a run's outcome and archive notes, the `dsh-cron-*` command messages) says "the harness" instead of naming one, so it reads the same on any harness. The `dsh.started` event channel keeps its name; its descriptions call it the harness start event.
