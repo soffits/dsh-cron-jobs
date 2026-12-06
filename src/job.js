@@ -206,7 +206,8 @@ export class JobRunner {
     if (plain === undefined) return { ...outcome, delivery: { status: 'silent', ...where } }
     const since = problem === 'wake-failed' && outcome.unavailable ? this.routeDown?.(outcome.unavailable, target, job.name) : undefined
     const routeNote = since !== undefined ? { kind: 'model-route-unavailable', state: 'open', provider: outcome.unavailable.provider, model: outcome.unavailable.model, since } : undefined
-    const message = routeNote ? { ...plain, problem: routeNote } : plain
+    const marker = routeNote ?? (problem === undefined ? undefined : { kind: problem })
+    const message = marker ? { ...plain, problem: marker } : plain
     const delivery = await this.deliverMessage(target, message, { runId, waitMs: 0 })
     return { ...outcome, delivery: delivery.status === 'pending' ? { ...delivery, message } : delivery }
   }
@@ -312,7 +313,7 @@ export class JobRunner {
     if (target === undefined) {
       return pending === undefined ? undefined : { status: 'silent', via: pending.via, to: pending.to ?? '', at: this.now().toISOString(), error: failure }
     }
-    return this.sendPending(sessionId, runId, { ...pending, status: 'pending', via: target.via, to: target.to }, { text, files: [] })
+    return this.sendPending(sessionId, runId, { ...pending, status: 'pending', via: target.via, to: target.to }, { text, files: [], problem: { kind: 'turn-failed' } })
   }
 
   async deliveryWork(sessionId, runId, pending, work) {

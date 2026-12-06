@@ -134,7 +134,7 @@ test('a wake that fails for another reason is neither held nor noted as a route 
   controller.runNow(job.id)
   await settle()
   assert.equal(state.sent.length, 2)
-  assert.equal(state.sent.every(sent => sent.problem === undefined), true)
+  assert.deepEqual(state.sent.map(sent => sent.problem), [{ kind: 'wake-failed' }, { kind: 'wake-failed' }])
   assert.equal(history.held.entries().next().done, true)
   assert.equal(history.outages.entries().next().done, true)
 })

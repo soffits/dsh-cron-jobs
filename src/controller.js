@@ -302,7 +302,7 @@ export class CronJobs {
       return
     }
     if (this.deps.send === undefined) return
-    const sent = await this.deps.send(target, { text, files: [] }, { job: from }, {})
+    const sent = await this.deps.send(target, { text, files: [] }, { job: from, problem: { kind: details.kind } }, {})
     if (sent.status !== 'sent') this.logger.warn('%s: note not delivered: %s', from, sent.error)
   }
 
