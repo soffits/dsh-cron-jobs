@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1
+
+- Runs on DSH 0.3 as well: `engines.dsh` is now `>=0.2.2-rc.1 <0.4.0-0` (it was `<0.3.0-0`, which made DSH 0.3 refuse the plugin). Checked on DSH 0.3.0-rc.1; nothing else changed, and 0.2.2 keeps working.
+
 ## 0.24.0
 
 - Every failure note now carries `from.problem` with its kind: `command-failed`, `gate-failed`, `wake-failed`, `rerun-failed`, `turn-failed`, `watcher-down` or `watcher-up`, the same kinds the problem events use. Until now only the note about a model route that is unavailable carried the field, so a channel could not tell a job's own failure note (a handler's failed turn, say, sent to the job's target because no handler could take it) from the job's answer without reading `text`. The note's text and where it goes are unchanged; the model-route note keeps its own `kind` and fields.
