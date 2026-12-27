@@ -22,14 +22,16 @@ async function host() {
       return { table: () => table, close: async () => {} }
     }
   }
+  class Authentication extends Service { constructor(ctx) { super(ctx, 'connection:authentication') } }
   root.plugin(Credentials)
+  root.plugin(Authentication)
   root.plugin(WebServer)
   root.plugin(StorageDomain)
   let connection
   root.plugin({
     name: 'client-connection',
-    inject: ['credentials'],
-    apply(ctx) { connection = new HostConnectionService(ctx, [], {}) },
+    inject: ['credentials', 'connection:authentication'],
+    apply(ctx) { connection = new HostConnectionService(ctx, []) },
   })
   await settle()
   return { root, api: connection.createSharedFetchHandler('/api') }
