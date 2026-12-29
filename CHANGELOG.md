@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.0
+
+- A job with a command and no prompt now sends its stdout only when it sets `deliver`. Before, it fell back to the row's default target, so the raw log of a maintenance script could reach whoever reads the job reports. Failure notes go where they did: the `problems` route, or the default target when nothing else takes them. To keep a command's output being sent, give the job a `deliver`. This also applies to existing jobs and config jobs.
+
 ## 0.25.0
 
 - Runs on DSH 0.4 as well: `engines.dsh` is now `>=0.2.2-rc.1 <0.5.0-0`. Built and tested against 0.4.0-rc.1, and tested on 0.3.0-rc.5. Jobs, schedules and run history keep their format.

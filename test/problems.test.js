@@ -63,10 +63,23 @@ test('a failed command goes to the problems channel, and with deliver false not 
   assert.match(wakes[0].text, new RegExp(`"jobId":"${job.id}"`))
 })
 
+test('a command without a prompt sends its output only to a target it names', async () => {
+  const { controller, sent } = setup()
+  const quietJob = await controller.create({ ...base, title: 'Restart', command: 'echo' })
+  controller.runNow(quietJob.id)
+  await tick()
+  assert.deepEqual(sent, [])
+  assert.equal(quietJob.deliver.source, 'unset')
+  const loud = await controller.create({ ...base, title: 'Report', command: 'echo', deliver: OPS })
+  controller.runNow(loud.id)
+  await tick()
+  assert.deepEqual(sent, [{ to: 'ops', text: 'all good' }])
+})
+
 test('ordinary output still goes to the job\'s target', async () => {
   const { controller, sent } = setup({ problems: { channel: 'cron.problem', deliver: false } })
   await controller.create(handler)
-  const job = await controller.create({ ...base, title: 'Report', command: 'echo' })
+  const job = await controller.create({ ...base, title: 'Report', command: 'echo', deliver: OWNER })
   controller.runNow(job.id)
   await tick()
   assert.deepEqual(sent, [{ to: 'owner', text: 'all good' }])
@@ -99,7 +112,7 @@ test('a problem no job takes still reaches the job\'s target', async () => {
 test('problems.deliver sends failure notes to their own target', async () => {
   const { controller, sent } = setup({ problems: { deliver: OPS } })
   const gated = await controller.create({ ...base, title: 'Gate', command: 'false', prompt: 'Look.' })
-  const plain = await controller.create({ ...base, title: 'Report', command: 'echo' })
+  const plain = await controller.create({ ...base, title: 'Report', command: 'echo', deliver: OWNER })
   controller.runNow(gated.id)
   controller.runNow(plain.id)
   await tick()
@@ -214,7 +227,7 @@ test('every failure note carries its kind in from.problem, an ordinary result do
   const { controller, froms } = setup()
   const failing = await controller.create({ ...base, title: 'Sync', command: 'false' })
   const gate = await controller.create({ ...base, title: 'Gate', command: 'false', prompt: 'Look.' })
-  const plain = await controller.create({ ...base, title: 'Report', command: 'echo' })
+  const plain = await controller.create({ ...base, title: 'Report', command: 'echo', deliver: OWNER })
   for (const job of [failing, gate, plain]) controller.runNow(job.id)
   await tick()
   const byJob = Object.fromEntries(froms.map(from => [from.job, from.problem]))

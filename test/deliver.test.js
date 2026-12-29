@@ -29,6 +29,9 @@ test('delivery targets: the job wins, existing-session targets default to nothin
   assert.equal(resolveDelivery({ target: { kind: 'session', sessionId: 's' } }, NOTIFY), undefined)
   assert.deepEqual(resolveDelivery({ target: { kind: 'session', sessionId: 's' }, deliver: NOTIFY }), NOTIFY)
   assert.deepEqual(resolveDelivery({ target: { kind: 'new_once' } }, NOTIFY), NOTIFY)
+  assert.equal(resolveDelivery({ command: 'x' }, NOTIFY), undefined)
+  assert.deepEqual(resolveDelivery({ command: 'x' }, NOTIFY, { problem: true }), NOTIFY)
+  assert.deepEqual(resolveDelivery({ command: 'x', agent: { prompt: 'p' } }, NOTIFY), NOTIFY)
   assert.equal(resolveDelivery({}, {}), undefined)
 })
 
@@ -169,7 +172,7 @@ function deliverySetup(job, { result = ok(), defaults = { deliver: NOTIFY }, ans
 }
 
 test('a command job delivers its stdout, with MEDIA files resolved in its directory', async () => {
-  const { runner, sent, run } = deliverySetup({ name: 'Digest', command: 'x', cwd: '/srv' }, { result: ok('Morning\nMEDIA:d.md\n') })
+  const { runner, sent, run } = deliverySetup({ name: 'Digest', command: 'x', cwd: '/srv', deliver: NOTIFY }, { result: ok('Morning\nMEDIA:d.md\n') })
   const outcome = await runner.tick()
   assert.equal(outcome.delivery.status, 'sent')
   assert.deepEqual(sent, [{ target: NOTIFY, message: { text: 'Morning', files: ['/srv/d.md'] }, from: { job: 'Digest', jobId: 'Digest', runId: run().id } }])
@@ -178,7 +181,7 @@ test('a command job delivers its stdout, with MEDIA files resolved in its direct
 })
 
 test('a command job with empty output sends nothing, and a failure sends a note', async () => {
-  const quietRun = deliverySetup({ name: 'Sync', command: 'x' }, { result: ok('\n') })
+  const quietRun = deliverySetup({ name: 'Sync', command: 'x', deliver: NOTIFY }, { result: ok('\n') })
   await quietRun.runner.tick()
   assert.equal(quietRun.sent.length, 0)
   assert.equal(quietRun.run().delivery.status, 'silent')
@@ -189,7 +192,7 @@ test('a command job with empty output sends nothing, and a failure sends a note'
 })
 
 test('a failed send is saved in the run history and the run log; the run still ends', async () => {
-  const { runner, run, records } = deliverySetup({ name: 'Sync', command: 'x' }, {
+  const { runner, run, records } = deliverySetup({ name: 'Sync', command: 'x', deliver: NOTIFY }, {
     result: ok('hello'), sendImpl: () => ({ status: 'failed', attempts: 3, error: 'network down' }),
   })
   const outcome = await runner.tick()
@@ -390,7 +393,7 @@ const until = async (check) => { while (!check()) await new Promise(resolve => s
 
 for (const [kind, job, text, sessionId] of [
   ['an agent answer', { name: 'Check-in', cron: '0 * * * *', agent: { prompt: 'p' } }, 'Hello there', 'session-w'],
-  ['a command result', { name: 'Digest', cron: '0 * * * *', command: 'x' }, 'Morning digest', undefined],
+  ['a command result', { name: 'Digest', cron: '0 * * * *', command: 'x', deliver: NOTIFY }, 'Morning digest', undefined],
 ]) {
   test(`${kind} whose channel is missing waits, stays pending across an unload, and is sent after the restart`, async () => {
     const history = new HistoryStore({ table: memoryTable(), logger: quiet })
@@ -434,7 +437,7 @@ for (const [kind, job, text, sessionId] of [
 test('a delivery whose channel never comes back fails after the wait; a permanent error fails at once', async () => {
   const history = new HistoryStore({ table: memoryTable(), logger: quiet })
   const records = []
-  const runner = new JobRunner({ name: 'Digest', command: 'x' }, {
+  const runner = new JobRunner({ name: 'Digest', command: 'x', deliver: NOTIFY }, {
     logger: quiet, history, defaults: { deliver: NOTIFY }, record: async entry => { records.push(entry) },
     run: async () => ok('hi'), wake: async () => 's',
     send: (target, message, from, options) => sendMessage({ lookup: () => undefined, target, message, from, pollMs: 1, ...options, waitMs: options.waitMs === 0 ? 0 : 20 }),
@@ -448,7 +451,7 @@ test('a delivery whose channel never comes back fails after the wait; a permanen
 
   let tries = 0
   const bad = { send: async () => { tries++; throw Object.assign(new Error('unknown topic'), { retryable: false }) } }
-  const strict = new JobRunner({ name: 'Digest', command: 'x' }, {
+  const strict = new JobRunner({ name: 'Digest', command: 'x', deliver: NOTIFY }, {
     logger: quiet, history, defaults: { deliver: NOTIFY }, run: async () => ok('hi'), wake: async () => 's',
     send: (target, message, from, options) => sendMessage({ lookup: () => bad, target, message, from, ...options }),
   })
@@ -465,7 +468,7 @@ test('a delivery runs where its result came from: the command job\'s directory, 
     runner.send = (target, message, from, options) => { cwds.push(options.cwd); return send(target, message, from, options) }
     return runner
   }
-  const command = deliverySetup({ name: 'Digest', command: 'x', cwd: '/srv' }, { result: ok('Morning') })
+  const command = deliverySetup({ name: 'Digest', command: 'x', cwd: '/srv', deliver: NOTIFY }, { result: ok('Morning') })
   await watch(command.runner).tick()
   const agent = deliverySetup({ name: 'Check-in', agent: { prompt: 'p', cwd: '/home/me' } }, { answer: async () => ({ text: 'Hi', reason: 'completed' }) })
   await watch(agent.runner).tick()
