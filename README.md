@@ -8,7 +8,7 @@ DSH's built-in Schedule delivers a prompt to an agent session, so every tick sta
 - A **gated job** runs its command first and wakes an agent only when the output says there is something to do.
 - An **agent job** has no command: every run sends its prompt to an agent, like a scheduled task.
 
-A job's result can be **delivered**: the woken agent's final answer, or a command's output and failures, is handed to another plugin that sends it on, such as a chat bot. This plugin knows no channel itself; any plugin that provides a small `send` method can be one (see [Result delivery](#result-delivery)).
+A job's result can be **delivered**: the woken agent's final answer, or a command's output (when the job names a target) and failures, is handed to another plugin that sends it on, such as a chat bot. This plugin knows no channel itself; any plugin that provides a small `send` method can be one (see [Result delivery](#result-delivery)).
 
 Jobs run on cron expressions, RFC 5545 RRULE schedules, or once at a given time, and they can also run on **events** instead of polling: any script, hook or CLI can emit one with `dsh-cron-event <channel>`, and the plugin can keep long-running **watchers** (a mailbox push stream, a notification feed) whose output lines are events (see [Events](#events)). Jobs come from the plugin config, or an agent creates them from a conversation with the plugin's tools ("remind me here tomorrow at 9", "check this every Monday until January"). A **Cron tasks** page in the Web GUI shows every job and its recent runs, and lets you run a job now, pause it, or delete one an agent created.
 
@@ -106,7 +106,7 @@ Config jobs live in the config of the `cron-jobs` row. Add an override to your p
 | `cwd` | Working directory of the command. The Host process directory when empty. |
 | `timeoutSeconds` | Stop the command (and everything it started) after this long. Default 3600; `0` means no limit. |
 | `enabled` | `false` keeps the job in the config without scheduling it. Default `true`. |
-| `deliver` | Where the job's result is sent: `{ via: <service name>, to: <address> }` (or `{ via: command, to: <command line> }`, see [The command channel](#the-command-channel)), or `false` for nothing. Unset: the row's `deliver`, except for jobs with `agent.sessionId`, which send nothing. See [Result delivery](#result-delivery). |
+| `deliver` | Where the job's result is sent: `{ via: <service name>, to: <address> }` (or `{ via: command, to: <command line> }`, see [The command channel](#the-command-channel)), or `false` for nothing. Unset: the row's `deliver`, except for jobs with `agent.sessionId`, which send nothing, and command jobs without `agent`, whose output is not sent (their failure notes still go there). See [Result delivery](#result-delivery). |
 | `agent.prompt` | With a command, makes the job a gated job; without one, an agent job. The prompt sent to the session. |
 | `agent.sessionId` | Send the prompt into this existing session instead of opening a new one. Such a session is never auto-archived. |
 | `agent.preset` | Agent preset of the new session. The Host default when empty. |
@@ -123,7 +123,7 @@ Next to `jobs`, the row also takes:
 | `defaultAgentCwd` | Working directory of woken sessions for jobs without `agent.cwd`. |
 | `autoArchive` | Default for `agent.autoArchive`. Default `true`. |
 | `reuseWithinHours` | Default for `agent.reuseWithinHours`. Default `0`. |
-| `deliver` | Default delivery target, `{ via, to }`, for jobs that do not set `deliver`. Unset: results are not delivered. |
+| `deliver` | Default delivery target, `{ via, to }`, for jobs that do not set `deliver`. Command jobs without a prompt use it for failure notes only. Unset: results are not delivered. |
 | `problems.channel` | Also emit every problem note as an event on this channel, so an agent job with `on: [<channel>]` can handle it. See [Problem notes](#problem-notes). |
 | `problems.deliver` | Where problem notes are sent instead of the job's own target: `{ via, to }`, or `false` for none once a job took the event. Unset: the job's target, as before. |
 | `historyRecords` | Runs kept per job for the Cron tasks page. Default 50, at most 1000. |
@@ -167,11 +167,11 @@ Only sessions the plugin opened for that job are candidates. If the previous ses
 A job with a delivery target sends its result when a run is over:
 
 - **Agent and gated jobs**: when the woken session's turn ends, its final answer (the last text of the last assistant message of the turn the prompt started, when that message called no tool) is sent. An empty answer, or one ending in `[SILENT]`, sends no text, so a check that found nothing stays quiet. The prompt tells the agent this in one line, so job prompts don't have to.
-- **Command jobs**: non-empty stdout is sent. If the command fails (non-zero exit, timeout, killed, or could not start), a short note is sent instead, after any stdout: `⚠️ <job> failed (exit <code>)` (or `timed out after <n>s`, ...) followed by the last 15 lines of stderr.
+- **Command jobs**: non-empty stdout is sent when the job sets `deliver`; without it the output only goes to the run history and run log. If the command fails (non-zero exit, timeout, killed, or could not start), a short note is sent instead, after any stdout: `⚠️ <job> failed (exit <code>)` (or `timed out after <n>s`, ...) followed by the last 15 lines of stderr.
 - **Gated jobs** whose command fails send the same failure note, and a wake that fails sends `⚠️ <job>: could not wake the agent: <reason>`. A gate that decides not to wake sends nothing.
 - Lines of the form `MEDIA:<path>` in the result are taken out of the text and sent as files. Relative paths are read from the job's directory (the session directory for agent answers), and `~` is the home directory.
 
-Where results go is decided per job: its own `deliver` (or `false`), otherwise nothing for jobs that post into an existing session (`agent.sessionId`, or the tools' `this_session` / `sessionId`), since the answer is already in that conversation, otherwise the row's `deliver`. A run stopped because DSH is shutting down delivers nothing.
+Where results go is decided per job: its own `deliver` (or `false`), otherwise nothing for jobs that post into an existing session (`agent.sessionId`, or the tools' `this_session` / `sessionId`), since the answer is already in that conversation, otherwise the row's `deliver`. One exception: a job with a command and no prompt and no `deliver` of its own sends no output, only its failure notes (see [Problem notes](#problem-notes)), since a script's stdout is seldom written for whoever reads the default target. A run stopped because DSH is shutting down delivers nothing.
 
 Each run's delivery shows on the Cron tasks page and in the run log: not sent yet (waiting for the answer or for the channel), sent, nothing to send, or not sent with the reason. A delivery still waiting when DSH stops or the plugin reloads, whether for a turn that is still running or for a channel that is not there, is picked up and delivered after the next start.
 
@@ -369,7 +369,7 @@ Where the prompt goes (`target`):
 - `new_once`: one new session, opened by the first run; every later run posts into it.
 - `this_session`: the session that created the job, for reminders and follow-ups to the conversation. `sessionId` names another existing session instead.
 
-`deliver` takes `<service>:<address>` (such as `telegramTopics:notify`) or `none`; the service must be running when the job is created. Left out, the job uses the row's default target, or delivers nothing when its prompt goes to an existing session. On `cron_job_edit`, an empty `deliver` goes back to the default.
+`deliver` takes `<service>:<address>` (such as `telegramTopics:notify`) or `none`; the service must be running when the job is created. Left out, the job uses the row's default target, or delivers nothing when its prompt goes to an existing session. A job with a command and no prompt delivers nothing unless `deliver` is given; its failures are still reported as [problem notes](#problem-notes). On `cron_job_edit`, an empty `deliver` goes back to the default.
 
 `prompt_replace` and `command_replace` on `cron_job_edit` change a long prompt or command without resending it: a list of literal `{ "old": "...", "new": "...", "replace_all": false }` replacements, applied in order, each to the result of the one before. Every `old` must match exactly once unless that item sets `replace_all`; otherwise the call fails naming the item (`prompt_replace[1] (old "..."): no match` or `matches 3 times`) and changes nothing. They cannot be combined with `prompt` or `command`.
 
@@ -399,7 +399,7 @@ The file is a JSON list of jobs (or `{ "jobs": [...] }`); `--file -` reads stdin
 - `paused`: `true` keeps it paused. A pause from the page or a tool lasts until the next apply.
 - `adopt`: the id of an existing tool-made job to take over the first time, keeping its id, run history, next run and pause state. Use it to move existing jobs into a set without losing their history.
 
-`deliver` is `<service>:<address>`, `none`, or `default` (or left out) for the row's target; every service a set names must be running, or nothing is applied. Every entry is checked before anything changes, so a typo in one job leaves the whole set as it was.
+`deliver` is `<service>:<address>`, `none`, or `default` (or left out) for the usual default (the row's target; nothing for the output of a command without a prompt); every service a set names must be running, or nothing is applied. Every entry is checked before anything changes, so a typo in one job leaves the whole set as it was.
 
 Members are ordinary stored jobs: they catch up, keep history and show on the page and in `cron_job_list`, marked `declared: <set>/<key>`. The tools can still change them (a script that moves a job's time zone, a quick pause), and the next apply puts back whatever differs from the file; a `--dry-run` with no changes to the file shows such drift. The request travels through a file inbox under `$DSH_HOME/cron-jobs/requests` (no port or token). A request DSH does not take within `--timeout` (default 30 s) is withdrawn, and one older than ten minutes is refused, so an old list is never applied after a restart.
 

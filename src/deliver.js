@@ -20,10 +20,11 @@ export function deliveryTarget(value) {
   return { via, to: typeof value.to === 'string' ? value.to.trim() : '' }
 }
 
-export function resolveDelivery(job, fallback) {
+export function resolveDelivery(job, fallback, { problem = false } = {}) {
   const own = deliveryTarget(job.deliver)
   if (own !== undefined) return own === false ? undefined : own
   if (job.target?.kind === 'session') return undefined
+  if (!problem && job.command && !job.agent) return undefined
   return deliveryTarget(fallback) || undefined
 }
 

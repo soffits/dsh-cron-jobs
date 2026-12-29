@@ -23,7 +23,7 @@ export function toolSchemas(prefix) {
   }
   const fields = {
     prompt: { type: 'string', description: 'Instruction delivered to the target session at each run, as a scheduled message from the user. Required unless command is set.' },
-    command: { type: 'string', description: 'Shell command run with bash in cwd at each run. With a prompt it is a gate: the prompt is delivered only when stdout is not empty and its last line is not {"wakeAgent": false}, with stdout appended. Without a prompt no agent is involved.' },
+    command: { type: 'string', description: 'Shell command run with bash in cwd at each run. With a prompt it is a gate: the prompt is delivered only when stdout is not empty and its last line is not {"wakeAgent": false}, with stdout appended. Without a prompt no agent is involved, and its output is sent nowhere unless deliver is set.' },
     target: {
       type: 'string',
       enum: ['this_session', 'new_once', 'new'],
@@ -31,7 +31,7 @@ export function toolSchemas(prefix) {
     },
     sessionId: { type: 'string', description: 'Deliver to this other existing session instead of target.' },
     cwd: { type: 'string', description: 'Working directory of the command and of new sessions; defaults to this session\'s.' },
-    deliver: { type: 'string', description: 'Where each run\'s result is sent: "<service>:<address>", a service that delivers messages and an address it understands (such as telegramTopics:notify), "command:<command line>" to hand the result to a shell command as JSON on stdin, or "none". The result is the agent\'s final answer (exactly [SILENT] sends nothing; MEDIA:<path> lines become attachments), or for a job without a prompt the command\'s stdout and failures. Defaults to the plugin\'s default target, or none when the prompt goes to an existing session.' },
+    deliver: { type: 'string', description: 'Where each run\'s result is sent: "<service>:<address>", a service that delivers messages and an address it understands (such as telegramTopics:notify), "command:<command line>" to hand the result to a shell command as JSON on stdin, or "none". The result is the agent\'s final answer (exactly [SILENT] sends nothing; MEDIA:<path> lines become attachments), or for a job without a prompt the command\'s stdout and failures. Defaults to the plugin\'s default target, or none when the prompt goes to an existing session. A job without a prompt defaults to none: its stdout is sent only when deliver is set, while its failure notes still go out as problem notes (to the plugin\'s default target unless its problems setting routes them elsewhere).' },
     on: {
       type: 'array',
       items: { type: 'string' },

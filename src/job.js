@@ -174,9 +174,9 @@ export class JobRunner {
     }
   }
 
-  deliveryTarget() {
+  deliveryTarget(options) {
     if (this.send === undefined) return undefined
-    return resolveDelivery(this.job, this.defaults.deliver)
+    return resolveDelivery(this.job, this.defaults.deliver, options)
   }
 
   async deliverResult({ messageId, ...outcome }, result, { rerun = false, runId } = {}) {
@@ -226,8 +226,8 @@ export class JobRunner {
       text,
     }, current?.events?.channels ?? []) === true
     const routed = deliveryTarget(this.defaults.problems?.deliver)
-    if (routed === undefined) return this.deliveryTarget()
-    if (routed === false) return handled ? undefined : this.deliveryTarget()
+    if (routed === undefined) return this.deliveryTarget({ problem: true })
+    if (routed === false) return handled ? undefined : this.deliveryTarget({ problem: true })
     return this.send === undefined ? undefined : routed
   }
 
